@@ -64,7 +64,7 @@ namespace MikanXR.Unity.Editor
 			AssetBundleManifest manifest = BuildPipeline.BuildAssetBundles(
 				outputDir, builds,
 				BuildAssetBundleOptions.ChunkBasedCompression | BuildAssetBundleOptions.ForceRebuildAssetBundle,
-				BuildTarget.StandaloneWindows64);
+				Application.platform == RuntimePlatform.OSXEditor ? BuildTarget.StandaloneOSX : BuildTarget.StandaloneWindows64);
 
 			if (manifest == null)
 			{

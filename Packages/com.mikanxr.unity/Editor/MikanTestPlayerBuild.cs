@@ -4,13 +4,15 @@ using UnityEngine;
 
 namespace MikanXR.Unity.Editor
 {
-	// Builds the test scene as a standalone Windows player, which runs the client the way a host
-	// application does: a real frame loop with end-of-frame callbacks, and KlakSpout's native
-	// plugin loaded from the player's Plugins folder.
+	// Builds the test scene as a standalone player for the platform the editor runs on, Windows
+	// or macOS, which runs the client the way a host application does: a real frame loop with
+	// end-of-frame callbacks, and the native plugin of KlakSpout or KlakSyphon loaded from the
+	// player's Plugins folder.
 	public static class MikanTestPlayerBuild
 	{
 		private const string k_testScenePath = "Assets/Scenes/MikanTestScene.unity";
 		private const string k_defaultOutputDir = "Build/MikanTestPlayer";
+		private static readonly bool k_onMacOS = Application.platform == RuntimePlatform.OSXEditor;
 
 		[MenuItem("MikanXR/Build Test Player")]
 		public static void BuildFromMenu()
@@ -41,8 +43,8 @@ namespace MikanXR.Unity.Editor
 			var options = new BuildPlayerOptions()
 			{
 				scenes = new string[] { k_testScenePath },
-				locationPathName = Path.Combine(outputDir, "MikanTestPlayer.exe"),
-				target = BuildTarget.StandaloneWindows64,
+				locationPathName = Path.Combine(outputDir, k_onMacOS ? "MikanTestPlayer.app" : "MikanTestPlayer.exe"),
+				target = k_onMacOS ? BuildTarget.StandaloneOSX : BuildTarget.StandaloneWindows64,
 				options = BuildOptions.None
 			};
 
