@@ -437,7 +437,7 @@ namespace MikanXR.Unity
 				}
 			}
 
-			Client.RenderTargetWriter.StageRawBuffers(ComponentId);
+			Client.RenderTargetWriter.OnCameraRendered(ComponentId);
 
 			_lastRenderTime = Time.unscaledTime;
 			++_renderCount;
@@ -619,7 +619,7 @@ namespace MikanXR.Unity
 					height = (uint)requestedSize.y,
 					aux_width = (uint)requestedAuxSize.x,
 					aux_height = (uint)requestedAuxSize.y,
-					graphicsAPI = MikanSpoutRenderTargetWriter.CurrentGraphicsApi()
+					graphicsAPI = MikanRenderTargetWriter.CurrentGraphicsApi()
 				}
 			};
 

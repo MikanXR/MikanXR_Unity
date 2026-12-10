@@ -1,14 +1,14 @@
 # MikanXR Unity Client
 
-A Unity package that mirrors a running [MikanXR](https://github.com/MikanXR/MikanXR) editor into a Unity scene and renders back into it. The editor's scenes, stages, anchors, stencils and cameras appear as GameObjects under a client root; each Mikan camera renders the Unity scene with the editor's calibrated intrinsics and publishes color and depth to the editor through Spout, where the compositor layers them over the video.
+A Unity package that mirrors a running [MikanXR](https://github.com/MikanXR/MikanXR) editor into a Unity scene and renders back into it. The editor's scenes, stages, anchors, stencils and cameras appear as GameObjects under a client root; each Mikan camera renders the Unity scene with the editor's calibrated intrinsics and publishes color and depth to the editor through Spout on Windows and Syphon on macOS, where the compositor layers them over the video.
 
-The package is managed code only. It talks to the editor over the websocket client protocol with `System.Net.WebSockets` and writes its shared textures through [KlakSpout](https://github.com/keijiro/KlakSpout), so a host application loads one assembly and no native Mikan DLL. The same package is what the [VNyan plugin](https://github.com/MikanXR/MikanXR_VNyan) compiles into its DLL.
+The package is managed code only. It talks to the editor over the websocket client protocol with `System.Net.WebSockets` and writes its shared textures through [KlakSpout](https://github.com/keijiro/KlakSpout) on Windows and [KlakSyphon](https://github.com/keijiro/KlakSyphon) on macOS, so a host application loads one assembly and no native Mikan DLL. The same package is what the [VNyan plugin](https://github.com/MikanXR/MikanXR_VNyan) compiles into its DLL.
 
 ## Layout
 
 - `Packages/com.mikanxr.unity/`: the package
-	- `Runtime/Bindings/`: the MikanXR C# bindings, copied from a client SDK by `FetchMikan.bat` and never edited here. `Native/` within it is host-optional (see Hosts).
-	- `Runtime/Scripts/`: the client, the data store, the scene mirror, the camera, the Spout writer. `FileSystem/` within it is host-optional.
+	- `Runtime/Bindings/`: the MikanXR C# bindings, copied from a client SDK by `FetchMikan.bat` or `FetchMikan.sh` and never edited here. `Native/` within it is host-optional (see Hosts).
+	- `Runtime/Scripts/`: the client, the data store, the scene mirror, the camera, the Spout and Syphon writers behind `MikanRenderTargetWriter`. `FileSystem/` within it is host-optional.
 	- `Runtime/Shaders/`: the depth packing shader
 	- `Runtime/Resources/MikanXR/`: the KlakSpout resources asset the senders need at runtime
 	- `Editor/`: the test scene setup menu
@@ -18,7 +18,9 @@ The package is managed code only. It talks to the editor over the websocket clie
 
 ## Requirements
 
-- Unity 2022.3.62f3, the built-in render pipeline, Direct3D 11 or 12 (KlakSpout supports no other API)
+- Unity 2022.3.62f3 and the built-in render pipeline
+- On Windows, Direct3D 11 or 12 (KlakSpout supports no other API)
+- On macOS, Metal on Apple silicon, and the `jp.keijiro.klak.syphon` package (1.0.x) in the project manifest beside the package's own dependencies
 - A MikanXR editor on the same machine, listening on the default client port (8080)
 - The Keijiro scoped registry in the project manifest for `jp.keijiro.klak.spout`, and `com.unity.nuget.newtonsoft-json`
 
@@ -30,7 +32,19 @@ The bindings come from a MikanXR client SDK: `dist/ClientSDK/Win64` of a MikanXR
 FetchMikan.bat D:\path\to\ClientSDK\Win64
 ```
 
-or set `MIKAN_CLIENT_SDK` and run it bare. It replaces `Runtime/Bindings` and records the SDK version beside it.
+or set `MIKAN_CLIENT_SDK` and run it bare. It replaces `Runtime/Bindings` and records the SDK version beside it. On macOS `./FetchMikan.sh <MikanXR>/dist/ClientSDK/MacArm64` does the same.
+
+## macOS
+
+KlakSyphon is not a dependency of the package, since a Windows host such as VNyan compiles the runtime with KlakSpout alone. A macOS project adds `jp.keijiro.klak.syphon` to its manifest, which defines `MIKAN_KLAK_SYPHON` for the package's assembly and turns `MikanSyphonRenderTargetWriter` on. Without it a macOS client connects and logs that it cannot publish.
+
+The Syphon writer makes one Syphon server per buffer per camera, named as the Spout senders are. It drives KlakSyphon's plugin objects itself, with no `SyphonServer` component: each camera's buffers are copied into the servers right after that camera renders, and the servers announce the frame when it is published. A server's texture is BGRA, and sRGB in a linear project. Color is drawn through a target of that encoding and arrives sRGB encoded as on Windows. Depth and shadow are drawn through a linear BGRA target and arrive byte for byte, so the `SrgbRawBytes` staging is not used there.
+
+`MikanXR/Build Test Player` and `MikanXR/Build Shader Bundle` build for the platform the editor runs on. In batch mode on macOS:
+
+```sh
+/Applications/Unity/Hub/Editor/2022.3.62f3/Unity.app/Contents/MacOS/Unity -batchmode -quit -projectPath . -buildTarget StandaloneOSX -executeMethod MikanXR.Unity.Editor.MikanTestPlayerBuild.BuildTestPlayer -logFile unity_build.log
+```
 
 ## Using the client
 

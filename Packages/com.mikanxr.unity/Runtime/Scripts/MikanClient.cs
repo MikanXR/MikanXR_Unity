@@ -73,7 +73,7 @@ namespace MikanXR.Unity
 
 		private Transform _worldRoot;
 		private MikanAPI _api;
-		private MikanSpoutRenderTargetWriter _renderTargetWriter;
+		private MikanRenderTargetWriter _renderTargetWriter;
 		private MikanDataStore _dataStore;
 		private readonly MikanDMXStore _dmxStore = new MikanDMXStore();
 		private MikanSceneMirror _sceneMirror;
@@ -90,7 +90,7 @@ namespace MikanXR.Unity
 		public MikanDMXStore DMXStore => _dmxStore;
 		public MikanSceneMirror SceneMirror => _sceneMirror;
 		public MikanFramePublisher FramePublisher => _framePublisher;
-		public MikanSpoutRenderTargetWriter RenderTargetWriter => _renderTargetWriter;
+		public MikanRenderTargetWriter RenderTargetWriter => _renderTargetWriter;
 		public MikanSettings Settings => _settings;
 		// The transform the mirrored scene hangs from: the client root's child that carries the world scale
 		public Transform WorldRoot => _worldRoot;
@@ -313,7 +313,7 @@ namespace MikanXR.Unity
 				return;
 			}
 
-			_renderTargetWriter = new MikanSpoutRenderTargetWriter(this);
+			_renderTargetWriter = MikanRenderTargetWriter.Create(this);
 			_api.RenderTargetWriter = _renderTargetWriter;
 
 			_dataStore = new MikanDataStore(this);
@@ -558,7 +558,7 @@ namespace MikanXR.Unity
 			clientInfo.applicationName = Application.productName;
 			clientInfo.applicationVersion = Application.version;
 			clientInfo.xrDeviceName = "";
-			clientInfo.graphicsAPI = MikanSpoutRenderTargetWriter.CurrentGraphicsApi();
+			clientInfo.graphicsAPI = MikanRenderTargetWriter.CurrentGraphicsApi();
 			clientInfo.supportsRGB24 = false;
 			clientInfo.supportsRGBA32 = true;
 			clientInfo.supportsBGRA32 = false;

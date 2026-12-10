@@ -2,7 +2,8 @@
     "name": "MikanXR.Unity",
     "rootNamespace": "MikanXR.Unity",
     "references": [
-        "Klak.Spout.Runtime"
+        "Klak.Spout.Runtime",
+        "Klak.Syphon.Runtime"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],
@@ -11,6 +12,12 @@
     "precompiledReferences": [],
     "autoReferenced": true,
     "defineConstraints": [],
-    "versionDefines": [],
+    "versionDefines": [
+        {
+            "name": "jp.keijiro.klak.syphon",
+            "expression": "1.0.0",
+            "define": "MIKAN_KLAK_SYPHON"
+        }
+    ],
     "noEngineReferences": false
 }

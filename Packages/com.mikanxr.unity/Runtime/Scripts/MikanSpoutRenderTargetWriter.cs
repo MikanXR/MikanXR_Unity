@@ -17,7 +17,7 @@ namespace MikanXR.Unity
 	// project those two go out through sRGB staging textures written by SrgbRawBytes: the
 	// staging write and the sender's blit each decode and re-encode, which leaves the bytes
 	// unchanged.
-	public class MikanSpoutRenderTargetWriter : IMikanRenderTargetWriter
+	public class MikanSpoutRenderTargetWriter : MikanRenderTargetWriter
 	{
 		private const string k_resourcesAssetPath = "MikanXR/MikanSpoutResources";
 		private const string k_blitShaderName = "Hidden/Klak/Spout/Blit";
@@ -53,31 +53,9 @@ namespace MikanXR.Unity
 			_client = client;
 		}
 
-		public static MikanClientGraphicsApi CurrentGraphicsApi()
-		{
-			switch (SystemInfo.graphicsDeviceType)
-			{
-			case UnityEngine.Rendering.GraphicsDeviceType.Direct3D11:
-				return MikanClientGraphicsApi.Direct3D11;
-			case UnityEngine.Rendering.GraphicsDeviceType.Direct3D12:
-				return MikanClientGraphicsApi.Direct3D12;
-			case UnityEngine.Rendering.GraphicsDeviceType.OpenGLCore:
-				return MikanClientGraphicsApi.OpenGL;
-			case UnityEngine.Rendering.GraphicsDeviceType.Vulkan:
-				return MikanClientGraphicsApi.Vulkan;
-			default:
-				return MikanClientGraphicsApi.UNKNOWN;
-			}
-		}
-
-		public static string SenderName(string clientId, int cameraId, string bufferName)
-		{
-			return $"{clientId}_camera{cameraId}_{bufferName}";
-		}
-
 		// The textures the camera's senders capture. Set before allocating, and again whenever
 		// the camera recreates them.
-		public void SetTextures(int cameraId, Texture color, Texture depth, Texture shadow)
+		public override void SetTextures(int cameraId, Texture color, Texture depth, Texture shadow)
 		{
 			if (!_textures.TryGetValue(cameraId, out CameraTextures textures))
 			{
@@ -101,7 +79,7 @@ namespace MikanXR.Unity
 
 		// Copies a camera's depth and shadow into their staging textures. Called once the camera's
 		// render has filled them, before the senders capture at the end of the frame.
-		public void StageRawBuffers(int cameraId)
+		public override void OnCameraRendered(int cameraId)
 		{
 			if (!_textures.TryGetValue(cameraId, out CameraTextures textures))
 			{
@@ -118,7 +96,7 @@ namespace MikanXR.Unity
 			}
 		}
 
-		public MikanAPIResult AllocateRenderTargetTextures(int cameraId, ref MikanRenderTargetDescriptor descriptor)
+		public override MikanAPIResult AllocateRenderTargetTextures(int cameraId, ref MikanRenderTargetDescriptor descriptor)
 		{
 			if (!_textures.TryGetValue(cameraId, out CameraTextures textures) || textures.color == null)
 			{
@@ -166,7 +144,7 @@ namespace MikanXR.Unity
 			return MikanAPIResult.Success;
 		}
 
-		public MikanAPIResult FreeRenderTargetTextures(int cameraId)
+		public override MikanAPIResult FreeRenderTargetTextures(int cameraId)
 		{
 			if (_senders.TryGetValue(cameraId, out CameraSenders senders))
 			{
@@ -180,27 +158,27 @@ namespace MikanXR.Unity
 			return MikanAPIResult.Success;
 		}
 
-		public MikanAPIResult WriteColorRenderTargetTexture(int cameraId, IntPtr apiTexturePtr)
+		public override MikanAPIResult WriteColorRenderTargetTexture(int cameraId, IntPtr apiTexturePtr)
 		{
 			return HasSender(cameraId, senders => senders.color) ? MikanAPIResult.Success : MikanAPIResult.RequestFailed;
 		}
 
-		public MikanAPIResult WriteDepthRenderTargetTexture(int cameraId, IntPtr apiTexturePtr, float zNear, float zFar)
+		public override MikanAPIResult WriteDepthRenderTargetTexture(int cameraId, IntPtr apiTexturePtr, float zNear, float zFar)
 		{
 			return HasSender(cameraId, senders => senders.depth) ? MikanAPIResult.Success : MikanAPIResult.RequestFailed;
 		}
 
-		public MikanAPIResult WriteShadowRenderTargetTexture(int cameraId, IntPtr apiTexturePtr)
+		public override MikanAPIResult WriteShadowRenderTargetTexture(int cameraId, IntPtr apiTexturePtr)
 		{
 			return HasSender(cameraId, senders => senders.shadow) ? MikanAPIResult.Success : MikanAPIResult.RequestFailed;
 		}
 
-		public bool IsAllocated(int cameraId)
+		public override bool IsAllocated(int cameraId)
 		{
 			return _senders.ContainsKey(cameraId);
 		}
 
-		public void FreeAll()
+		public override void FreeAll()
 		{
 			var cameraIds = new List<int>(_senders.Keys);
 			foreach (int cameraId in cameraIds)
