@@ -98,6 +98,41 @@ namespace MikanXR
 			return existingRequest != null ? MikanAPIResult.Success : MikanAPIResult.InvalidParam;
 		}
 
+		// A request the client answers itself, later and possibly from another thread: stamps the
+		// request with an id whose future completes when CompleteLocalRequest is called with it
+		public MikanResponseFuture AddLocalRequest(MikanRequest request)
+		{
+			request.requestId= m_nextRequestID;
+			m_nextRequestID++;
+
+			// Completed from the native upload thread, so a continuation is queued rather than run there
+			var promise= new TaskCompletionSource<MikanResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
+			InsertPendingRequest(new PendingRequest()
+			{
+				requestId= request.requestId,
+				responseTypeName= nameof(MikanResponse),
+				promise= promise
+			});
+
+			return new MikanResponseFuture(this, request.requestId, promise);
+		}
+
+		public void CompleteLocalRequest(int requestId, MikanAPIResult result)
+		{
+			// Absent once the caller gave up waiting and canceled it
+			PendingRequest pendingRequest= RemovePendingRequest(requestId);
+			if (pendingRequest != null)
+			{
+				MikanResponse response= new MikanResponse()
+				{
+					requestId= requestId,
+					resultCode= result
+				};
+
+				pendingRequest.promise.SetResult(response);
+			}
+		}
+
 		public MikanResponseFuture SendRequest(MikanRequest request)
 		{
 			// Stamp the request with the next request id
@@ -109,11 +144,29 @@ namespace MikanXR
 			JObject parameters= JsonSerializer.serializeToJson(request);
 			string requestFrame= MikanJsonRpc.FormatRequest(request.requestTypeName, parameters, request.requestId);
 
-			// Send the request frame to Mikan
-			MikanAPIResult result = _transport.SendRequestJson(requestFrame);
+			// The request is pending before its frame is sent, since the response can arrive on the
+			// transport's thread before the send returns
+			TaskCompletionSource<MikanResponse> promise= new TaskCompletionSource<MikanResponse>();
+			InsertPendingRequest(new PendingRequest()
+			{
+				requestId= request.requestId,
+				responseTypeName= request.ResponseTypeName,
+				promise= promise
+			});
 
-			// Create a request handler
-			return AddResponseHandler(request.requestId, result, request.ResponseTypeName);
+			// Send the request frame to Mikan
+			MikanAPIResult result= _transport.SendRequestJson(requestFrame);
+			if (result != MikanAPIResult.Success && RemovePendingRequest(request.requestId) != null)
+			{
+				promise.SetResult(new MikanResponse()
+				{
+					responseTypeName= nameof(MikanResponse),
+					requestId= request.requestId,
+					resultCode= result
+				});
+			}
+
+			return new MikanResponseFuture(this, request.requestId, promise);
 		}
 
 		private void InternalTextResponseCallback(string utf8ResponseString)

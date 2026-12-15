@@ -404,6 +404,275 @@ namespace MikanXR.Unity.Tests
 			}
 		}
 
+		// An avatar with no model file records its poses into a take the editor's take recorder
+		// output writes. Needs the editor's automation server, which starts and stops the take.
+		[UnityTest]
+		public IEnumerator RecordsAnAvatarIntoATake()
+		{
+			yield return RecordTake(false);
+		}
+
+		// The same with a model file, which is hashed, named by the registration and uploaded
+		[UnityTest]
+		public IEnumerator RecordsAnAvatarAndItsModelIntoATake()
+		{
+			yield return RecordTake(true);
+		}
+
+		private IEnumerator RecordTake(bool withModel)
+		{
+			using (MikanAutomationTestClient automation = MikanAutomationTestClient.TryConnect())
+			{
+				if (automation == null)
+				{
+					Assert.Ignore("The editor's automation server is not listening");
+				}
+
+				string recorderId = FirstToken(automation.SendForLine("component list TakeRecorderOutputSystem"));
+				if (!int.TryParse(recorderId, out _))
+				{
+					Assert.Ignore("The editor's project has no take recorder output");
+				}
+
+				string statusCommand = $"property get TakeRecorderOutputSystem {recorderId} take_recorder_status";
+				if (!automation.SendForLine(statusCommand).StartsWith("idle"))
+				{
+					Assert.Ignore("The take recorder output is off or busy");
+				}
+
+				yield return new WaitForSecondsRealtime(k_mirrorSettleSeconds);
+
+				MikanRecordableAvatar avatar = SpawnTestCharacter();
+				if (withModel)
+				{
+					avatar.ModelPath = System.IO.Path.GetFullPath("Packages/com.mikanxr.unity/Tests/Runtime/Fixtures/model_geometry.glb.bytes");
+					float modelDeadline = Time.realtimeSinceStartup + k_connectTimeoutSeconds;
+					while (avatar.ModelState == MikanAvatarModelState.Reading && Time.realtimeSinceStartup < modelDeadline)
+					{
+						yield return null;
+					}
+					Assert.That(avatar.ModelState, Is.EqualTo(MikanAvatarModelState.Ready), "the model file was not hashed");
+				}
+
+				MikanCameraObject activeCamera = null;
+				float deadline = Time.realtimeSinceStartup + k_renderTimeoutSeconds;
+				while (activeCamera == null && Time.realtimeSinceStartup < deadline)
+				{
+					foreach (MikanCameraObject camera in _client.SceneMirror.FindAll<MikanCameraObject>())
+					{
+						if (camera.RenderCount > 0)
+						{
+							activeCamera = camera;
+							break;
+						}
+					}
+
+					yield return null;
+				}
+
+				if (activeCamera == null)
+				{
+					Assert.Ignore("No camera rendered: the editor's compositor is not running a camera this client can serve");
+				}
+
+				MikanAvatarRecorder recorder = _client.AvatarRecorder;
+				automation.Send($"function invoke TakeRecorderOutputSystem {recorderId} start_recording");
+
+				deadline = Time.realtimeSinceStartup + k_renderTimeoutSeconds;
+				while (!recorder.IsShotOpen && Time.realtimeSinceStartup < deadline)
+				{
+					yield return null;
+				}
+
+				bool shotOpened = recorder.IsShotOpen;
+				int shotCameraId = recorder.ShotCameraId;
+				MikanCameraObject shotCamera = _client.SceneMirror.Find(shotCameraId) as MikanCameraObject;
+				if (shotOpened)
+				{
+					yield return new WaitForSecondsRealtime(3f);
+				}
+
+				long posesWritten = recorder.ShotPoseCount;
+				long lastClientFrame = _client.ClientFrameCounter.Last(shotCameraId);
+				int jointCount = avatar.JointCount;
+				MikanAvatarRestSources restSources = avatar.RestSources;
+
+				// The take is stopped whatever the checks below say
+				automation.Send($"function invoke TakeRecorderOutputSystem {recorderId} stop_recording");
+				deadline = Time.realtimeSinceStartup + 120f;
+				string status = automation.SendForLine(statusCommand);
+				while (!status.StartsWith("idle") && Time.realtimeSinceStartup < deadline)
+				{
+					yield return new WaitForSecondsRealtime(0.25f);
+					status = automation.SendForLine(statusCommand);
+				}
+
+				Assert.That(shotOpened, "the editor's shot started event never opened an avatar data buffer");
+				Assert.That(status, Does.StartWith("idle"), "the take recorder never finished");
+				Assert.That(posesWritten, Is.GreaterThan(0), "no pose was written while the shot ran");
+
+				string recordingPath = automation.SendForLine($"property get TakeRecorderOutputSystem {recorderId} last_recording_path");
+				if (!System.IO.Path.IsPathRooted(recordingPath))
+				{
+					string projectPath = "";
+					foreach (string line in automation.Send("app info"))
+					{
+						if (line.StartsWith("project "))
+						{
+							projectPath = line.Substring("project ".Length);
+						}
+					}
+					recordingPath = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(projectPath), recordingPath);
+				}
+
+				Debug.Log($"[MikanXR test] recording {recordingPath}: camera {shotCameraId} " +
+					$"({(shotCamera != null && shotCamera.IsVideoFrameSynced ? "video frame synced" : "free running")}), " +
+					$"{posesWritten} poses written, last client frame {lastClientFrame}, {jointCount} joints, " +
+					$"rest pose from skeleton {restSources.fromSkeleton}, bind poses {restSources.fromBindPose}, as it stood {restSources.fromCurrentPose}");
+
+				// The uploads follow the stop, and the shot joins them as they land
+				Newtonsoft.Json.Linq.JObject shotAvatar = null;
+				string shotFolder = null;
+				deadline = Time.realtimeSinceStartup + 30f;
+				while (Time.realtimeSinceStartup < deadline)
+				{
+					shotAvatar = FindShotAvatar(recordingPath, avatar.AvatarName, out shotFolder);
+					if (shotAvatar != null && (!withModel || shotAvatar["model"] != null))
+					{
+						break;
+					}
+
+					yield return new WaitForSecondsRealtime(0.5f);
+				}
+
+				Assert.That(shotAvatar, Is.Not.Null, $"no shot of {recordingPath} lists the avatar in avatars.json");
+				Debug.Log($"[MikanXR test] {shotFolder}/avatars.json: {shotAvatar["name"]}, {shotAvatar["record_count"]} records, " +
+					$"{((Newtonsoft.Json.Linq.JArray)shotAvatar["joint_names"]).Count} joints, " +
+					$"{((Newtonsoft.Json.Linq.JArray)shotAvatar["morph_target_names"]).Count} morph targets, model: {shotAvatar["model"] ?? "absent"}");
+
+				Assert.That((string)shotAvatar["client_id"], Is.EqualTo(_client.API.GetClientUniqueID()));
+				Assert.That((int)shotAvatar["record_count"], Is.GreaterThan(0), "no pose joined a plate frame");
+				Assert.That(((Newtonsoft.Json.Linq.JArray)shotAvatar["joint_names"]).Count, Is.EqualTo(jointCount));
+				Assert.That(System.IO.Directory.GetFiles(System.IO.Path.Combine(shotFolder, "avatars"), "*.mkavtrk"), Is.Not.Empty);
+
+				// The join rides on the client frame index of each publish
+				var frames = Newtonsoft.Json.Linq.JObject.Parse(System.IO.File.ReadAllText(System.IO.Path.Combine(shotFolder, "frames.json")));
+				var clientFrames = frames["client_frame_indices"]?[_client.API.GetClientUniqueID()] as Newtonsoft.Json.Linq.JArray;
+				Assert.That(clientFrames, Is.Not.Null, "frames.json has no client frame indices for this client");
+				int served = 0;
+				long firstServed = -1;
+				long lastServed = -1;
+				foreach (Newtonsoft.Json.Linq.JToken entry in clientFrames)
+				{
+					long clientFrame = (long)entry;
+					if (clientFrame >= 0)
+					{
+						firstServed = served == 0 ? clientFrame : firstServed;
+						lastServed = clientFrame;
+						++served;
+					}
+				}
+				Debug.Log($"[MikanXR test] frames.json: {clientFrames.Count} records, {served} with a client frame, from {firstServed} to {lastServed}");
+				Assert.That(served, Is.GreaterThan(0), "no composite of the shot took a frame from this client");
+				Assert.That(lastServed, Is.LessThanOrEqualTo(lastClientFrame + 600), "the client frame indices are not this client's");
+
+				if (withModel)
+				{
+					Assert.That((string)shotAvatar["model_sha256"], Is.EqualTo(avatar.ModelSha256));
+					Assert.That(shotAvatar["model"], Is.Not.Null, "the model never reached the recording's shared folder");
+					string modelFile = System.IO.Path.GetFullPath(System.IO.Path.Combine(shotFolder, (string)shotAvatar["model"]));
+					Assert.That(System.IO.File.Exists(modelFile), modelFile + " is missing");
+					Assert.That(new System.IO.FileInfo(modelFile).Length, Is.EqualTo(new System.IO.FileInfo(avatar.ModelPath).Length));
+				}
+				else
+				{
+					Assert.That((string)shotAvatar["model_sha256"], Is.Empty);
+					Assert.That(shotAvatar["model"], Is.Null);
+				}
+			}
+		}
+
+		private static string FirstToken(string line)
+		{
+			int space = line.IndexOf(' ');
+			return space >= 0 ? line.Substring(0, space) : line;
+		}
+
+		// The avatars.json entry of the named avatar in the first shot folder that lists it
+		private static Newtonsoft.Json.Linq.JObject FindShotAvatar(string recordingPath, string avatarName, out string shotFolder)
+		{
+			shotFolder = null;
+			if (!System.IO.Directory.Exists(recordingPath))
+			{
+				return null;
+			}
+
+			foreach (string folder in System.IO.Directory.GetDirectories(recordingPath))
+			{
+				string avatarsPath = System.IO.Path.Combine(folder, "avatars.json");
+				if (!System.IO.File.Exists(avatarsPath))
+				{
+					continue;
+				}
+
+				try
+				{
+					var avatars = Newtonsoft.Json.Linq.JObject.Parse(System.IO.File.ReadAllText(avatarsPath));
+					foreach (Newtonsoft.Json.Linq.JToken entry in avatars["avatars"])
+					{
+						if ((string)entry["name"] == avatarName)
+						{
+							shotFolder = folder;
+							return (Newtonsoft.Json.Linq.JObject)entry;
+						}
+					}
+				}
+				catch (System.Exception)
+				{
+					// The editor replaces the file as uploads land, so a read can meet it half written
+				}
+			}
+
+			return null;
+		}
+
+		// One of the test project's humanoid characters at the origin, animated when its
+		// controller is at hand, and a small built rig when the project has neither
+		private MikanRecordableAvatar SpawnTestCharacter()
+		{
+			GameObject character = null;
+#if UNITY_EDITOR
+			var prefab = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/deadbeatFBX/source/Sketchfab_2021_11_11_01_46_00.fbx");
+			if (prefab != null)
+			{
+				character = Object.Instantiate(prefab);
+				var controller = UnityEditor.AssetDatabase.LoadAssetAtPath<RuntimeAnimatorController>(
+					"Assets/deadbeatFBX/source/DeadbeatAnimationController.controller");
+				Animator animator = character.GetComponentInChildren<Animator>();
+				if (animator != null && controller != null)
+				{
+					animator.runtimeAnimatorController = controller;
+				}
+			}
+#endif
+			if (character == null)
+			{
+				character = new GameObject("Test Rig");
+				var hips = new GameObject("Hips");
+				hips.transform.SetParent(character.transform, false);
+				hips.transform.localPosition = new Vector3(0f, 1f, 0f);
+				var spine = new GameObject("Spine");
+				spine.transform.SetParent(hips.transform, false);
+				spine.transform.localPosition = new Vector3(0f, 0.3f, 0f);
+			}
+
+			character.name = "MikanTestCharacter";
+			character.transform.position = Vector3.zero;
+			_props.Add(character);
+
+			return character.AddComponent<MikanRecordableAvatar>();
+		}
+
 		private int CountCachedComponents()
 		{
 			int count = 0;

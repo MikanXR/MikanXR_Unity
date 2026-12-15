@@ -17,7 +17,8 @@ namespace MikanXR.Unity
 	//
 	// Pacing follows the editor's frame sync mode: a video-frame synced camera renders once per
 	// MikanCameraNewFrameEvent and publishes that frame's index, a free-running one renders on
-	// its own clock, capped at the video rate, while the editor's compositor runs for it.
+	// its own clock, capped at the video rate, while the editor's compositor runs for it. Either
+	// way each render also takes the next client frame index of its camera from the client.
 	[DefaultExecutionOrder(900)]
 	public class MikanCameraObject : MikanTransformObject
 	{
@@ -442,7 +443,12 @@ namespace MikanXR.Unity
 			_lastRenderTime = Time.unscaledTime;
 			++_renderCount;
 
-			Client.FramePublisher.QueuePublish(ComponentId, frameIndex);
+			// The client's own index for this render, which the publish carries and the avatar
+			// poses sampled now are written under, so the two meet again in a recording
+			long clientFrameIndex = Client.TakeClientFrameIndex(ComponentId);
+			Client.NotifyCameraRendered(this, clientFrameIndex);
+
+			Client.FramePublisher.QueuePublish(ComponentId, frameIndex, clientFrameIndex);
 		}
 
 		// The lighting probe of the scene shot through this camera. The editor parents a probe to

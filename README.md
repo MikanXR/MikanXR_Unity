@@ -8,11 +8,11 @@ The package is managed code only. It talks to the editor over the websocket clie
 
 - `Packages/com.mikanxr.unity/`: the package
 	- `Runtime/Bindings/`: the MikanXR C# bindings, copied from a client SDK by `FetchMikan.bat` or `FetchMikan.sh` and never edited here. `Native/` within it is host-optional (see Hosts).
-	- `Runtime/Scripts/`: the client, the data store, the scene mirror, the camera, the Spout and Syphon writers behind `MikanRenderTargetWriter`. `FileSystem/` within it is host-optional.
+	- `Runtime/Scripts/`: the client, the data store, the scene mirror, the camera, the Spout and Syphon writers behind `MikanRenderTargetWriter`, the avatar recorder. `FileSystem/` within it is host-optional.
 	- `Runtime/Shaders/`: the depth packing shader
 	- `Runtime/Resources/MikanXR/`: the KlakSpout resources asset the senders need at runtime
 	- `Editor/`: the test scene setup menu
-	- `Tests/Runtime/`: play mode tests that run against a live editor
+	- `Tests/Runtime/`: play mode tests, some of which run against a live editor
 	- `Tests/Editor/`: an edit mode test that keeps the runtime compilable in a sandboxed host
 - `Assets/`: the test project around the package (the `MikanTestScene` scene, a sample character)
 
@@ -80,6 +80,49 @@ The edit mode test compiles exactly that subset and scans it against the Warudo 
 
 Conventions: Mikan space is right handed with -Z forward and Unity's is left handed with +Z forward, so the package mirrors Z once, in `MikanMath`. Camera poses on the wire are relative to the camera's stage. Depth is published as the editor's `PACK_DEPTH_RGBA` encoding.
 
+## Recording avatars
+
+The editor's take recorder writes a take as a folder of shots, and a client can add its avatars' performance to each shot. The package does this for every avatar a host marks. The MikanXR_Blender add-on then rebuilds the avatar in the shot from its model file and the recorded poses.
+
+Mark an avatar by adding a `MikanRecordableAvatar` component to its root GameObject. Nothing else is needed: `MikanClient` owns a `MikanAvatarRecorder` that follows the editor's recording events.
+
+- `ModelPath` is the absolute path of the model file the avatar was loaded from, such as its `.vrm`. The component reads the file once through a `file://` request and takes its SHA-256. `SetModel(path, sha256)` skips the read for a host that knows the hash. `ModelState` and `ModelSha256` report the result.
+- `RecordingEnabled` takes the avatar out of recordings without removing the component. A disabled component or an inactive GameObject does the same.
+- `AvatarName` names the avatar in the recording. Empty takes the GameObject's name.
+- `RefreshStructure()` reads the hierarchy again after a change the component cannot see, such as a renamed transform or a mesh with other blend shapes. Transforms that are added or destroyed are noticed without it.
+
+What is recorded, for each render of the shot's camera:
+
+- Joints: every transform under the root, parents before children, named by the transform's name. The root itself is not a joint. Each joint is a rotation and a translation relative to the avatar's root, in meters, with scale dropped.
+- The root transform: the avatar root's place in the stage of the shot's camera, with the root's own scale kept. The client root, the world scale and a pinned stage placement do not show in it.
+- Morph targets: the union of the blend shape names of the skinned meshes under the root. A weight is the blend shape weight over 100, held between 0 and 1. A name several meshes share takes the largest weight.
+- The rest pose, once per avatar: from the bind pose of a skinned mesh that uses the transform as a bone, else from the skeleton of the Animator's avatar where it lists the transform, else from the transform's local pose when the joints were read. A bone several meshes share takes the first mesh's bind pose. The log names how many joints took each source.
+
+The poses are in the avatar's model space: right handed, +Y up, the same Z mirror as the rest of the package. A pose is sampled right after the Mikan camera renders, so it shows what the picture shows. Each render takes the next client frame index of its camera from `MikanClient.ClientFrameCounter`. The publish carries that index and the poses are written under it, which is how the editor joins a pose to a plate frame in either pacing mode. `MikanClient.CameraRendered` is raised at the same moment for a host that samples something of its own.
+
+A recording runs like this:
+
+- A shot starts: the recorder opens a buffer for the shot and registers every enabled avatar. An avatar keeps one id for the whole recording.
+- While the shot runs: the set of avatars is followed frame by frame. An avatar that appears registers. One that goes away, or is switched off, unregisters. One whose model or joints change registers again as another avatar.
+- The recording stops: the recorder uploads every shot's poses in one request, then each distinct model file once.
+- The editor goes away mid shot: the buffer closes and nothing uploads.
+
+The model path and what happens without one:
+
+- With a path, the file travels with the take under its hash, and the Blender add-on builds the avatar from it.
+- Without a path, or when the file cannot be read, the poses still record and the log says so once per recording. The add-on skips an avatar with no model.
+- A path set while its file is still being hashed keeps the avatar out of the recording until the hash is known. Set the path when the avatar loads, not when a recording starts.
+- A path changed during a recording starts the avatar again as another avatar with the other model.
+
+Limits:
+
+- The add-on matches joints to bones by name and morph targets to shape keys by name. A model whose file uses other names than its Unity hierarchy does not line up. UniVRM keeps the glTF node names.
+- A rest pose that differs from the model file's shows as a fixed offset on that bone. The skeleton of a humanoid avatar Unity imported from an FBX is its enforced T-pose, which is not the file's own pose, so a joint no mesh is skinned to can carry such an offset.
+- Poses are held in memory until the recording stops, about 4 KB per avatar per frame for a 150 joint avatar.
+- The model file is read whole into memory to hash it, and again to upload it.
+- Only the pictures of the shot's camera carry poses. A client that does not render that camera records the registrations alone.
+- Windows is the tested platform.
+
 ## Testing against the editor
 
 Start the editor with a project loaded, then run the play mode tests in the Test Runner, or from a shell:
@@ -89,6 +132,10 @@ Start the editor with a project loaded, then run the play mode tests in the Test
 ```
 
 The tests connect, check that every component the editor reports has an object under the root, that a property written through the API patches the cached values, that model stencils carry their geometry, and, while the editor's compositor runs a camera, that frames render and publish. Without an editor they are ignored rather than failed. The property test nudges a stage's bounds and puts them back.
+
+Two of them record a take with one of the test project's characters marked as a recordable avatar, once with no model and once with a small file as its model, and check the shot folder: the avatar track, `avatars.json`, the client's frame indices in `frames.json`, and the model in the recording's shared folder. They start and stop the project's take recorder output through the editor's automation server, so they need an editor started with `-automationServer` and a project with a take recorder output, and are ignored otherwise. Each leaves a take of about three seconds in the project's recordings folder.
+
+`MikanAvatarRecordingTests` needs no editor. It checks the joints, the mirror, each rest pose source, the root transform, the morph targets, the client frame index and the recorder's calls.
 
 The edit mode test needs no editor:
 
