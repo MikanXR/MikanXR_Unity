@@ -21,6 +21,7 @@ namespace MikanXR.Unity
 		{
 			public int cameraId;
 			public long frameIndex;
+			public long clientFrameIndex;
 			public GraphicsFence fence;
 			public bool hasFence;
 			public int queuedFrameCount;
@@ -43,13 +44,16 @@ namespace MikanXR.Unity
 			StartCoroutine(EndOfFrameLoop());
 		}
 
-		// Called by a camera object right after it renders a frame
-		public void QueuePublish(int cameraId, long frameIndex)
+		// Called by a camera object right after it renders a frame. The client frame index is
+		// the one the render took, since the send waits behind the GPU and later renders take
+		// later indices in the meantime.
+		public void QueuePublish(int cameraId, long frameIndex, long clientFrameIndex)
 		{
 			_renderedThisFrame.Add(new PendingPublish()
 			{
 				cameraId = cameraId,
 				frameIndex = frameIndex,
+				clientFrameIndex = clientFrameIndex,
 				queuedFrameCount = Time.frameCount
 			});
 		}
@@ -119,7 +123,8 @@ namespace MikanXR.Unity
 				_client.SendRequest(new PublishCameraRenderTargetTextures()
 				{
 					camera_id = pending.cameraId,
-					frame_index = pending.frameIndex
+					frame_index = pending.frameIndex,
+					client_frame_index = pending.clientFrameIndex
 				});
 				++_publishCount;
 			}

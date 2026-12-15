@@ -78,6 +78,8 @@ namespace MikanXR.Unity
 		private readonly MikanDMXStore _dmxStore = new MikanDMXStore();
 		private MikanSceneMirror _sceneMirror;
 		private MikanFramePublisher _framePublisher;
+		private MikanAvatarRecorder _avatarRecorder;
+		private readonly MikanClientFrameCounter _clientFrameCounter = new MikanClientFrameCounter();
 		private MikanSettings _settings = new MikanSettings();
 		private IMikanSettingsProvider _settingsProvider;
 		private readonly List<PendingRequest> _pendingRequests = new List<PendingRequest>();
@@ -90,6 +92,11 @@ namespace MikanXR.Unity
 		public MikanDMXStore DMXStore => _dmxStore;
 		public MikanSceneMirror SceneMirror => _sceneMirror;
 		public MikanFramePublisher FramePublisher => _framePublisher;
+		// Records the scene's MikanRecordableAvatar components into the takes the editor records
+		public MikanAvatarRecorder AvatarRecorder => _avatarRecorder;
+		// The client frame index of each camera's renders. It belongs to the client and not to a
+		// camera object or a connection, so it never restarts while the client lives.
+		public MikanClientFrameCounter ClientFrameCounter => _clientFrameCounter;
 		public MikanRenderTargetWriter RenderTargetWriter => _renderTargetWriter;
 		public MikanSettings Settings => _settings;
 		// The transform the mirrored scene hangs from: the client root's child that carries the world scale
@@ -232,6 +239,37 @@ namespace MikanXR.Unity
 			CameraRenderFinished?.Invoke(camera);
 		}
 
+		// Raised once a Mikan camera has rendered a frame, with the client frame index that
+		// frame is published under. The scene still stands as the render saw it, so this is where
+		// anything that must match the picture is sampled, as the avatar recorder does.
+		public event Action<MikanCameraObject, long> CameraRendered;
+
+		internal long TakeClientFrameIndex(int cameraId)
+		{
+			return _clientFrameCounter.Take(cameraId);
+		}
+
+		internal void NotifyCameraRendered(MikanCameraObject camera, long clientFrameIndex)
+		{
+			try
+			{
+				_avatarRecorder?.HandleCameraRendered(camera.ComponentId, clientFrameIndex);
+				CameraRendered?.Invoke(camera, clientFrameIndex);
+			}
+			catch (Exception e)
+			{
+				// The frame still publishes when a listener throws
+				Debug.LogException(e, this);
+			}
+		}
+
+		// The stage a camera's pose is relative to, which is the camera object's parent
+		private Transform FindCameraStage(int cameraId)
+		{
+			MikanTransformObject cameraObject = _sceneMirror != null ? _sceneMirror.Find(cameraId) : null;
+			return cameraObject is MikanCameraObject ? cameraObject.transform.parent : null;
+		}
+
 		// What the Mikan cameras render: every layer but Unity's UI layer. The helpers and the
 		// stencils hide themselves around each Mikan render instead of living on a layer of their
 		// own, since a host may not render the spare layers.
@@ -316,6 +354,12 @@ namespace MikanXR.Unity
 			_renderTargetWriter = MikanRenderTargetWriter.Create(this);
 			_api.RenderTargetWriter = _renderTargetWriter;
 
+			// The managed transport comes without an avatar data writer. The managed one keeps each
+			// shot's track in memory and posts it through this client's coroutines.
+			var avatarDataWriter = new MikanManagedAvatarDataWriter(clientName, new MikanUnityAvatarUploadTransport(this));
+			_api.AvatarDataWriter = avatarDataWriter;
+			_avatarRecorder = new MikanAvatarRecorder(avatarDataWriter, () => HttpBaseUrl, FindCameraStage, Log);
+
 			_dataStore = new MikanDataStore(this);
 			_sceneMirror = new MikanSceneMirror(this);
 			_framePublisher = gameObject.AddComponent<MikanFramePublisher>();
@@ -337,6 +381,7 @@ namespace MikanXR.Unity
 				return;
 			}
 
+			_avatarRecorder?.HandleDisconnected();
 			_sceneMirror?.Clear();
 			_dataStore?.Clear();
 			MikanStencilObject.ReleaseSharedMaterials();
@@ -537,6 +582,12 @@ namespace MikanXR.Unity
 			case MikanLightDMXDataChangedEvent dmxChanged:
 				_dmxStore.Apply(dmxChanged.dmx_data);
 				break;
+			case MikanRecordingStartedEvent _:
+			case MikanRecordingShotStartedEvent _:
+			case MikanRecordingShotStoppedEvent _:
+			case MikanRecordingStoppedEvent _:
+				_avatarRecorder.HandleEvent(mikanEvent);
+				break;
 			}
 
 			EventReceived?.Invoke(mikanEvent);
@@ -608,6 +659,9 @@ namespace MikanXR.Unity
 			bool wasInitialized = _clientInitialized;
 			_clientInitialized = false;
 			_pendingRequests.Clear();
+
+			// The open shot's buffer closes and nothing uploads, since the editor is gone
+			_avatarRecorder.HandleDisconnected();
 
 			// The mirrored scene is rebuilt from scratch on the next connection
 			_sceneMirror.Clear();
