@@ -1,0 +1,12 @@
+{
+  "name": "com.mikanxr.unity.universal",
+  "version": "0.1.0",
+  "displayName": "MikanXR Unity Client (URP)",
+  "description": "Renders the MikanXR Unity client's cameras under the Universal Render Pipeline: the render path, and the URP forms of the depth pack, stencil holdout and shadow catcher shaders.",
+  "unity": "6000.0",
+  "dependencies": {
+    "com.mikanxr.unity": "0.1.0",
+    "com.unity.render-pipelines.universal": "17.0.3"
+  },
+  "author": { "name": "MikanXR" }
+}

@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityEngine.Rendering;
 
 namespace MikanXR.Unity
 {
@@ -177,7 +178,11 @@ namespace MikanXR.Unity
 			camera.allowHDR = false;
 			camera.allowMSAA = false;
 			camera.useOcclusionCulling = false;
-			camera.stereoTargetEye = StereoTargetEyeMask.None;
+			// A scriptable pipeline keeps this setting on its own camera data, and warns when it is set here
+			if (GraphicsSettings.currentRenderPipeline == null)
+			{
+				camera.stereoTargetEye = StereoTargetEyeMask.None;
+			}
 			camera.forceIntoRenderTexture = true;
 
 			return camera;
