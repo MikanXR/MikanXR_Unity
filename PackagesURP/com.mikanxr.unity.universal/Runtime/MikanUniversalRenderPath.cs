@@ -86,6 +86,18 @@ namespace MikanXR.Unity.Universal
 			}
 		}
 
+		// URP's punctual lights fall off with the square of the distance in Unity units, and a
+		// light of intensity one lights a surface one unit away as a directional light of one
+		// does. So a fixture's candela over the square of a distance in meters, its lux there,
+		// becomes a brightness once a lux level is named as an intensity of one: a well lit room.
+		// The world scale stretches the distances, so the intensity grows by its square.
+		public const float k_luxPerUnitIntensity = 500f;
+
+		public float GetSpotLightIntensity(float candela, float worldScale)
+		{
+			return candela * worldScale * worldScale / k_luxPerUnitIntensity;
+		}
+
 		// A Mikan camera renders the scene as it is, to its own texture: no post-processing or
 		// anti-aliasing of the host's, no headset, and no depth or color texture until the depth
 		// pack asks for one

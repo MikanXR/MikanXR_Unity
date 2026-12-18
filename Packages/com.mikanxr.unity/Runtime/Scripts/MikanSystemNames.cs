@@ -32,6 +32,9 @@ namespace MikanXR.Unity
 		public const string RGBSpotLightSystem = MikanRGBSpotLightComponentValues.k_ownerSystemName;
 		public const string RGBSpotLightComponent = MikanRGBSpotLightComponentValues.k_componentClassName;
 
+		public const string RGBPixelGridSystem = MikanRGBPixelGridComponentValues.k_ownerSystemName;
+		public const string RGBPixelGridComponent = MikanRGBPixelGridComponentValues.k_componentClassName;
+
 		// A system's component list property, whose update with an invalid component id is the
 		// create and destroy notification
 		public static string ComponentIdListProperty(string componentClass)

@@ -265,13 +265,6 @@ namespace MikanXR.Unity
 	// with a cone outline the host's own cameras see
 	public class MikanRGBSpotLightObject : MikanTransformObject
 	{
-		// Unity's built-in light intensity has no unit. The fixture's output is turned into its
-		// on-axis candela, lumens over the cone's solid angle, so a narrow fixture reads as bright
-		// as it is, and this many candela map to an intensity of one at a scale of one. Built-in
-		// lights have no exposure to sit under, so this is tuned for a small LED fixture to show
-		// against a scene's own key light, and the client's intensity scale takes it from there.
-		private const float k_candelaPerUnitIntensity = 5f;
-
 		private const int k_rimPointCount = 16;
 		private const int k_spokeCount = 4;
 		private static readonly Color k_darkConeColor = new Color(0.4f, 0.4f, 0.4f, 1f);
@@ -388,6 +381,8 @@ namespace MikanXR.Unity
 			if (IsBound && !Mathf.Approximately(Client.WorldScale, _appliedWorldScale))
 			{
 				RefreshCone();
+				// A pipeline whose lights fall off with distance scales the output with the world
+				RefreshOutput();
 			}
 		}
 
@@ -437,7 +432,10 @@ namespace MikanXR.Unity
 		}
 
 		// The three channels are the red, green and blue fractions; their mean is the fraction of
-		// the fixture's wattage drawn, and the emitter spec turns that into lumens
+		// the fixture's wattage drawn, and the emitter spec turns that into lumens. The output
+		// becomes the fixture's on-axis candela, lumens over the cone's solid angle, so a narrow
+		// fixture reads as bright as it is, and the render path turns candela into its pipeline's
+		// intensity.
 		public void RefreshOutput()
 		{
 			MikanRGBSpotLightComponentValues values = SpotLightValues;
@@ -459,7 +457,7 @@ namespace MikanXR.Unity
 			float candela = lumens / solidAngle;
 
 			_light.color = new Color(red, green, blue);
-			_light.intensity = candela / k_candelaPerUnitIntensity * Client.LightIntensityScale;
+			_light.intensity = Client.RenderPath.GetSpotLightIntensity(candela, Client.WorldScale) * Client.LightIntensityScale;
 			_light.enabled = Client.ApplySpotLights && !values.is_disabled && lumens > 0f;
 
 			// The outline carries the light's color, grey while the fixture is dark, as in the editor
@@ -469,6 +467,309 @@ namespace MikanXR.Unity
 				_coneLines.startColor = coneColor;
 				_coneLines.endColor = coneColor;
 			}
+		}
+	}
+
+	// Where a pixel grid's pixels sit and which channels they read, by the editor's own rules
+	public static class MikanPixelGridLayout
+	{
+		public const int k_channelsPerPixel = 3;
+
+		// The place of the pixel at a column and row in the grid's DMX stream, or -1 outside the
+		// grid. Row 0 is the top row and column 0 the left column as the panel is seen from its
+		// front. The origin corner fixes which end of each axis the wiring starts from, and
+		// serpentine wiring runs every other row backwards.
+		public static int GetPixelWireIndex(
+			int column, int row, int columns, int rows, MikanPixelGridOrigin origin, bool zigZag)
+		{
+			if (column < 0 || column >= columns || row < 0 || row >= rows)
+			{
+				return -1;
+			}
+
+			bool scanFromTop = origin == MikanPixelGridOrigin.UpperLeft || origin == MikanPixelGridOrigin.UpperRight;
+			bool scanFromLeft = origin == MikanPixelGridOrigin.UpperLeft || origin == MikanPixelGridOrigin.LowerLeft;
+
+			int scanRow = scanFromTop ? row : rows - 1 - row;
+			int scanColumn = scanFromLeft ? column : columns - 1 - column;
+			if (zigZag && scanRow % 2 == 1)
+			{
+				scanColumn = columns - 1 - scanColumn;
+			}
+
+			return scanRow * columns + scanColumn;
+		}
+
+		// A pixel's centre in the grid's own space, in meters. In Mikan space the columns run
+		// along +X and the rows along -Y, centred on the origin, and the panel faces +Z.
+		public static Vector3 GetPixelLocalCenter(int column, int row, int columns, int rows, Vector2 separationMeters)
+		{
+			float x = (column - (columns - 1) * 0.5f) * separationMeters.x;
+			float y = -(row - (rows - 1) * 0.5f) * separationMeters.y;
+			return MikanMath.ToUnityPosition(new Vector3(x, y, 0f));
+		}
+
+		// The universe and the channel, 1 to 512, of a byte of the grid's stream. A grid longer
+		// than what is left of its universe continues at channel 1 of the next one.
+		public static void GetChannelAddress(
+			int startUniverse, int startChannel, int streamOffset, out int universe, out int channel)
+		{
+			int absoluteOffset = startChannel - 1 + streamOffset;
+			universe = startUniverse + absoluteOffset / MikanDMXStore.k_universeChannelCount;
+			channel = absoluteOffset % MikanDMXStore.k_universeChannelCount + 1;
+		}
+
+		// One box per pixel, eight corners each, in grid order: the pixel at a column and row
+		// owns the vertices from (row * columns + column) * 8
+		public static void BuildBoxes(
+			int columns, int rows, Vector3 sizeMeters, Vector2 separationMeters,
+			List<Vector3> vertices, List<int> triangles)
+		{
+			vertices.Clear();
+			triangles.Clear();
+
+			Vector3 half = sizeMeters * 0.5f;
+			for (int row = 0; row < rows; ++row)
+			{
+				for (int column = 0; column < columns; ++column)
+				{
+					Vector3 center = GetPixelLocalCenter(column, row, columns, rows, separationMeters);
+					int first = vertices.Count;
+					for (int corner = 0; corner < k_boxCornerCount; ++corner)
+					{
+						vertices.Add(center + new Vector3(
+							(corner & 1) != 0 ? half.x : -half.x,
+							(corner & 2) != 0 ? half.y : -half.y,
+							(corner & 4) != 0 ? half.z : -half.z));
+					}
+
+					foreach (int corner in k_boxTriangles)
+					{
+						triangles.Add(first + corner);
+					}
+				}
+			}
+		}
+
+		public const int k_boxCornerCount = 8;
+
+		// Corner bits are x, y, z. The material draws both sides, so winding carries no meaning.
+		private static readonly int[] k_boxTriangles =
+		{
+			0, 2, 1, 1, 2, 3,
+			4, 5, 6, 5, 7, 6,
+			0, 1, 4, 1, 5, 4,
+			2, 6, 3, 3, 6, 7,
+			0, 4, 2, 2, 4, 6,
+			1, 3, 5, 3, 7, 5,
+		};
+	}
+
+	// A DMX driven grid of RGB pixels on a stage, such as an LED matrix panel: a box per pixel
+	// in the color its three channels hold. It casts no light. The real panel is in the video,
+	// so the grid is a helper for the host's own cameras and no Mikan camera renders it.
+	public class MikanRGBPixelGridObject : MikanTransformObject
+	{
+		private const float k_millimetersToMeters = 0.001f;
+
+		private static Material s_pixelMaterial;
+
+		private MeshFilter _meshFilter;
+		private MeshRenderer _meshRenderer;
+		private Mesh _mesh;
+		private Color[] _colors;
+		private int _builtColumns;
+		private int _builtRows;
+		private bool _hiddenForRender;
+
+		private readonly List<Vector3> _vertices = new List<Vector3>();
+		private readonly List<int> _triangles = new List<int>();
+
+		public MikanRGBPixelGridComponentValues PixelGridValues => TransformValues as MikanRGBPixelGridComponentValues;
+		public Mesh PixelMesh => _mesh;
+		public bool IsShown => _meshRenderer != null && _meshRenderer.enabled;
+
+		// A fixture sits under its stage
+		public override int DesiredParentId => PixelGridValues != null && PixelGridValues.stage_id != (int)MikanConstants.InvalidMikanID
+			? PixelGridValues.stage_id
+			: base.DesiredParentId;
+
+		public override bool IsParentField(string fieldName)
+		{
+			return fieldName == "stage_id" || base.IsParentField(fieldName);
+		}
+
+		public override void Bind(MikanClient client, string systemName, int componentId, MikanComponentValues values)
+		{
+			base.Bind(client, systemName, componentId, values);
+
+			// The boxes are built in meters under this object, so the root's scale sizes them
+			var pixelsObject = new GameObject("Pixels");
+			pixelsObject.transform.SetParent(transform, false);
+			_meshFilter = pixelsObject.AddComponent<MeshFilter>();
+			_meshRenderer = pixelsObject.AddComponent<MeshRenderer>();
+			_meshRenderer.shadowCastingMode = ShadowCastingMode.Off;
+			_meshRenderer.receiveShadows = false;
+			if (s_pixelMaterial == null)
+			{
+				s_pixelMaterial = MikanShaderLibrary.CreateMaterial(MikanShaderLibrary.UnlitColor);
+			}
+			if (s_pixelMaterial != null)
+			{
+				_meshRenderer.sharedMaterial = s_pixelMaterial;
+			}
+
+			_mesh = new Mesh() { name = "Mikan pixel grid" };
+			_mesh.MarkDynamic();
+			_meshFilter.sharedMesh = _mesh;
+
+			client.DMXStore.Changed += RefreshColors;
+			RebuildMesh();
+			RefreshVisibility();
+		}
+
+		public override void Unbind()
+		{
+			if (IsBound)
+			{
+				Client.DMXStore.Changed -= RefreshColors;
+			}
+
+			base.Unbind();
+		}
+
+		private void OnDestroy()
+		{
+			if (_mesh != null)
+			{
+				Destroy(_mesh);
+				_mesh = null;
+			}
+		}
+
+		public override void HideHelpersForRender()
+		{
+			_hiddenForRender = true;
+			RefreshVisibility();
+		}
+
+		public override void RestoreHelpers()
+		{
+			_hiddenForRender = false;
+			RefreshVisibility();
+		}
+
+		public void RefreshVisibility()
+		{
+			if (_meshRenderer != null)
+			{
+				_meshRenderer.enabled = !_hiddenForRender && IsBound && Client.ShowPixelGrids;
+			}
+		}
+
+		public override void OnValuesChanged(string fieldName)
+		{
+			base.OnValuesChanged(fieldName);
+
+			switch (fieldName)
+			{
+			case "grid_columns":
+			case "grid_rows":
+			case "pixel_size_mm":
+			case "pixel_separation_mm":
+				RebuildMesh();
+				break;
+			case "origin_pixel":
+			case "zig_zag":
+			case "is_disabled":
+			case "dmx_universe":
+			case "dmx_start_channel":
+				RefreshColors();
+				break;
+			}
+		}
+
+		private void RebuildMesh()
+		{
+			MikanRGBPixelGridComponentValues values = PixelGridValues;
+			if (_mesh == null || values == null)
+			{
+				return;
+			}
+
+			_builtColumns = Mathf.Max(0, values.grid_columns);
+			_builtRows = Mathf.Max(0, values.grid_rows);
+
+			Vector3 size = values.pixel_size_mm != null
+				? new Vector3(values.pixel_size_mm.x, values.pixel_size_mm.y, values.pixel_size_mm.z) * k_millimetersToMeters
+				: Vector3.zero;
+			Vector2 separation = values.pixel_separation_mm != null
+				? new Vector2(values.pixel_separation_mm.x, values.pixel_separation_mm.y) * k_millimetersToMeters
+				: Vector2.zero;
+
+			MikanPixelGridLayout.BuildBoxes(_builtColumns, _builtRows, size, separation, _vertices, _triangles);
+
+			_mesh.Clear();
+			_mesh.indexFormat = _vertices.Count > ushort.MaxValue ? IndexFormat.UInt32 : IndexFormat.UInt16;
+			_mesh.SetVertices(_vertices);
+			_mesh.SetTriangles(_triangles, 0);
+			_mesh.RecalculateBounds();
+			_colors = new Color[_vertices.Count];
+
+			RefreshColors();
+		}
+
+		// Each pixel reads its red, green and blue bytes from the place its wiring gives it in
+		// the grid's stream. A disabled grid, or one the editor has sent nothing for, is black.
+		public void RefreshColors()
+		{
+			MikanRGBPixelGridComponentValues values = PixelGridValues;
+			if (_mesh == null || _colors == null || values == null || !IsBound)
+			{
+				return;
+			}
+
+			MikanDMXStore store = Client.DMXStore;
+			bool linear = QualitySettings.activeColorSpace == ColorSpace.Linear;
+
+			for (int row = 0; row < _builtRows; ++row)
+			{
+				for (int column = 0; column < _builtColumns; ++column)
+				{
+					Color color = Color.black;
+					int wireIndex = MikanPixelGridLayout.GetPixelWireIndex(
+						column, row, _builtColumns, _builtRows, values.origin_pixel, values.zig_zag);
+					if (!values.is_disabled && wireIndex >= 0)
+					{
+						int streamOffset = wireIndex * MikanPixelGridLayout.k_channelsPerPixel;
+						color = new Color(
+							ReadStreamByte(store, values, streamOffset) / 255f,
+							ReadStreamByte(store, values, streamOffset + 1) / 255f,
+							ReadStreamByte(store, values, streamOffset + 2) / 255f);
+						// The bytes are display values. A linear project's shaders work in linear
+						// light and encode on output, so the color goes in decoded.
+						if (linear)
+						{
+							color = color.linear;
+						}
+					}
+
+					int first = (row * _builtColumns + column) * MikanPixelGridLayout.k_boxCornerCount;
+					for (int corner = 0; corner < MikanPixelGridLayout.k_boxCornerCount; ++corner)
+					{
+						_colors[first + corner] = color;
+					}
+				}
+			}
+
+			_mesh.colors = _colors;
+		}
+
+		private static byte ReadStreamByte(MikanDMXStore store, MikanRGBPixelGridComponentValues values, int streamOffset)
+		{
+			MikanPixelGridLayout.GetChannelAddress(
+				values.dmx_universe, values.dmx_start_channel, streamOffset, out int universe, out int channel);
+			return store.ReadChannel(universe, channel);
 		}
 	}
 }

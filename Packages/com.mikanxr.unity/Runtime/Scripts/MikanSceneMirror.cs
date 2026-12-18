@@ -206,6 +206,8 @@ namespace MikanXR.Unity
 				return gameObject.AddComponent<MikanLightEnvironmentObject>();
 			case MikanSystemNames.RGBSpotLightSystem:
 				return gameObject.AddComponent<MikanRGBSpotLightObject>();
+			case MikanSystemNames.RGBPixelGridSystem:
+				return gameObject.AddComponent<MikanRGBPixelGridObject>();
 			default:
 				Object.Destroy(gameObject);
 				return null;

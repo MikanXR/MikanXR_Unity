@@ -32,6 +32,9 @@ namespace MikanXR.Unity
 		public bool showStencils = true;
 		// The translucent cones of the spot lights, host view only as well
 		public bool showLightCones = true;
+		// The pixel grids, drawn in their live colors, host view only as well: the real panel is
+		// in the video, so a Mikan camera never renders one over it
+		public bool showPixelGrids = true;
 		public bool renderStencils = true;
 		// The shadow buffer needs stencils to catch on, so it is only published while both are on
 		public bool renderShadows = true;

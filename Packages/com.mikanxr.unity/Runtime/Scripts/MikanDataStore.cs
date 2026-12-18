@@ -29,6 +29,7 @@ namespace MikanXR.Unity
 			new SystemEntry() { SystemName = MikanSystemNames.CameraSystem, ComponentClass = MikanSystemNames.CameraComponent, ValuesClassName = nameof(MikanCameraComponentValues) },
 			new SystemEntry() { SystemName = MikanSystemNames.LightEnvironmentSystem, ComponentClass = MikanSystemNames.LightEnvironmentComponent, ValuesClassName = nameof(MikanLightEnvironmentComponentValues) },
 			new SystemEntry() { SystemName = MikanSystemNames.RGBSpotLightSystem, ComponentClass = MikanSystemNames.RGBSpotLightComponent, ValuesClassName = nameof(MikanRGBSpotLightComponentValues) },
+			new SystemEntry() { SystemName = MikanSystemNames.RGBPixelGridSystem, ComponentClass = MikanSystemNames.RGBPixelGridComponent, ValuesClassName = nameof(MikanRGBPixelGridComponentValues) },
 		};
 
 		private readonly MikanClient _client;

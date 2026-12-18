@@ -26,10 +26,30 @@ namespace MikanXR.Unity
 
 		// Renders the camera with shadows off and everything else as it was
 		void RenderUnshadowed(Camera camera);
+
+		// A spot light's intensity in the pipeline's own measure, from the fixture's on-axis
+		// candela. The world scale is Unity units per Mikan meter. A path that says nothing gets
+		// the built-in pipeline's answer.
+		float GetSpotLightIntensity(float candela, float worldScale)
+		{
+			return MikanBuiltinRenderPath.SpotLightIntensityFromCandela(candela);
+		}
 	}
 
 	public class MikanBuiltinRenderPath : IMikanRenderPath
 	{
+		// The built-in pipeline's light intensity has no unit, and its spot lights fall off against
+		// their own range rather than with distance, so a fixture's candela cannot become a lit
+		// surface's brightness. This many candela map to an intensity of one, tuned for a small LED
+		// fixture to show against a scene's own key light, and the client's intensity scale takes
+		// it from there.
+		public const float k_candelaPerUnitIntensity = 5f;
+
+		public static float SpotLightIntensityFromCandela(float candela)
+		{
+			return candela / k_candelaPerUnitIntensity;
+		}
+
 		private readonly Dictionary<Camera, CommandBuffer> _depthPacks = new Dictionary<Camera, CommandBuffer>();
 
 		public void Attach(MikanCameraObject cameraObject)

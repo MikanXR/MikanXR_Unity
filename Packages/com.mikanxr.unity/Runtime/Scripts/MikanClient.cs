@@ -39,6 +39,8 @@ namespace MikanXR.Unity
 		[SerializeField] private bool _showStencils = true;
 		[Tooltip("Draw each spot light's cone in the host's own view. The Mikan cameras never see it.")]
 		[SerializeField] private bool _showLightCones = true;
+		[Tooltip("Draw each pixel grid in its live DMX colors in the host's own view. The Mikan cameras never see it.")]
+		[SerializeField] private bool _showPixelGrids = true;
 		[Tooltip("Render the stencils into the Mikan cameras as knockout holdouts.")]
 		[SerializeField] private bool _renderStencils = true;
 		[Tooltip("Render the shadow pass and publish the shadow buffer. Needs stencils to catch the shadows.")]
@@ -110,6 +112,7 @@ namespace MikanXR.Unity
 		public bool ShowCameraFrustums => _settings.showCameraFrustums;
 		public bool ShowStencils => _settings.showStencils;
 		public bool ShowLightCones => _settings.showLightCones;
+		public bool ShowPixelGrids => _settings.showPixelGrids;
 		public bool RenderStencils => _settings.renderStencils;
 		public bool RenderShadows => _settings.renderShadows;
 		public bool RenderDepth => _settings.renderDepth;
@@ -161,6 +164,18 @@ namespace MikanXR.Unity
 				foreach (MikanRGBSpotLightObject spotLight in _sceneMirror.FindAll<MikanRGBSpotLightObject>())
 				{
 					spotLight.RefreshConeVisibility();
+				}
+			}
+		}
+
+		public void SetShowPixelGrids(bool show)
+		{
+			_settings.showPixelGrids = show;
+			if (_sceneMirror != null)
+			{
+				foreach (MikanRGBPixelGridObject pixelGrid in _sceneMirror.FindAll<MikanRGBPixelGridObject>())
+				{
+					pixelGrid.RefreshVisibility();
 				}
 			}
 		}
@@ -322,6 +337,7 @@ namespace MikanXR.Unity
 			_settings.showCameraFrustums = _showCameraFrustums;
 			_settings.showStencils = _showStencils;
 			_settings.showLightCones = _showLightCones;
+			_settings.showPixelGrids = _showPixelGrids;
 			_settings.renderStencils = _renderStencils;
 			_settings.renderShadows = _renderShadows;
 			_settings.renderDepth = _renderDepth;
