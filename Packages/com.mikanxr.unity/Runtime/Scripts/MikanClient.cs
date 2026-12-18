@@ -62,7 +62,7 @@ namespace MikanXR.Unity
 		private const int k_uiLayer = 5;
 
 		private int _renderCullingMask = ~(1 << k_uiLayer);
-		private IMikanRenderPath _renderPath = new MikanBuiltinRenderPath();
+		private IMikanRenderPath _renderPath;
 
 		private class PendingRequest
 		{
@@ -282,14 +282,26 @@ namespace MikanXR.Unity
 			_renderCullingMask = mask;
 		}
 
-		// How the Mikan cameras render under the host's render pipeline: the built-in pipeline's
-		// path unless the host installs another. A camera keeps the path it was bound with, so a
-		// host sets this before the client starts.
-		public IMikanRenderPath RenderPath => _renderPath;
+		// The path of a client no host set one on, asked when the path is first wanted. A package
+		// for a scriptable render pipeline installs this, and returns null while its pipeline is
+		// not the active one.
+		public static Func<IMikanRenderPath> DefaultRenderPathFactory { get; set; }
+
+		// How the Mikan cameras render under the host's render pipeline: the path the host set,
+		// else the default factory's, else the built-in pipeline's. A camera keeps the path it was
+		// bound with, so a host sets this before the client starts.
+		public IMikanRenderPath RenderPath
+		{
+			get
+			{
+				_renderPath ??= DefaultRenderPathFactory?.Invoke() ?? new MikanBuiltinRenderPath();
+				return _renderPath;
+			}
+		}
 
 		public void SetRenderPath(IMikanRenderPath renderPath)
 		{
-			_renderPath = renderPath ?? new MikanBuiltinRenderPath();
+			_renderPath = renderPath;
 		}
 
 		// A host installs its store before the client awakes (create the object inactive, set this,

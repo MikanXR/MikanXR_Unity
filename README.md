@@ -14,15 +14,28 @@ The package is managed code only. It talks to the editor over the websocket clie
 	- `Editor/`: the test scene setup menu
 	- `Tests/Runtime/`: play mode tests, some of which run against a live editor
 	- `Tests/Editor/`: an edit mode test that keeps the runtime compilable in a sandboxed host
+- `PackagesURP/com.mikanxr.unity.universal/`: the Universal Render Pipeline package (see Universal Render Pipeline). It sits outside `Packages/` so the 2022.3 test project, which has no URP 17, does not load it.
 - `Assets/`: the test project around the package (the `MikanTestScene` scene, a sample character)
 
 ## Requirements
 
-- Unity 2022.3.62f3 and the built-in render pipeline
+- Unity 2022.3.62f3 or later and the built-in render pipeline, or Unity 6 and the Universal Render Pipeline with the `com.mikanxr.unity.universal` package
 - On Windows, Direct3D 11 or 12 (KlakSpout supports no other API)
 - On macOS, Metal on Apple silicon, and the `jp.keijiro.klak.syphon` package (1.0.x) in the project manifest beside the package's own dependencies
 - A MikanXR editor on the same machine, listening on the default client port (8080)
 - The Keijiro scoped registry in the project manifest for `jp.keijiro.klak.spout`, and `com.unity.nuget.newtonsoft-json`
+
+## Universal Render Pipeline
+
+A URP project on Unity 6 adds `com.mikanxr.unity.universal` beside `com.mikanxr.unity`. Nothing else is set up: while URP is the active pipeline, a client no host set a render path on renders through `MikanUniversalRenderPath`, and three shaders resolve to their URP forms.
+
+- A Mikan camera renders at once through a single camera render request, so a frame renders and publishes in the same `LateUpdate` as under the built-in pipeline.
+- The depth pack is a render graph pass after the camera's rendering that reads the camera depth texture. A Mikan camera asks URP for that texture only while the client publishes depth.
+- The stencil holdout has `DepthOnly` and `DepthNormals` passes, so a holdout reaches the published depth when the renderer builds its depth texture in a prepass, as it does with ambient occlusion on.
+- The shadow catcher reads the main light's shadow. The unshadowed render turns shadows off on the camera's own data, not in the quality settings.
+- A Mikan camera renders without the host's post-processing and anti-aliasing.
+
+The package needs URP 17 or later, which is Unity 6.0. Its play mode tests need no editor and switch a project on another pipeline to URP for their length. The package's hooks are `MikanClient.DefaultRenderPathFactory` and `MikanShaderLibrary.ShaderNameResolver`, both of which step aside under any other pipeline. A host's own `SetRenderPath` still wins.
 
 ## Updating the bindings
 
@@ -66,7 +79,7 @@ A host that loads the client as a plugin rather than building it into a project 
 
 More hooks are optional:
 
-- `MikanClient.SetRenderPath` installs an `IMikanRenderPath` for a host on a scriptable render pipeline. The path decides when a Mikan camera's frame renders, how its cameras render, how the depth pack rides on the color render, and how shadows turn off for the unshadowed render. The default, `MikanBuiltinRenderPath`, is the built-in pipeline's. Set it before the client starts. The Warudo mod's URP path is an example.
+- `MikanClient.SetRenderPath` installs an `IMikanRenderPath` for a host on a scriptable render pipeline. The path decides when a Mikan camera's frame renders, how its cameras render, how the depth pack rides on the color render, and how shadows turn off for the unshadowed render. The default, `MikanBuiltinRenderPath`, is the built-in pipeline's. Set it before the client starts. The Warudo mod's URP path is an example for a URP before the render graph, and `MikanUniversalRenderPath` for Unity 6.
 - `MikanClient.SetRenderCullingMask` names the layers the Mikan cameras render, for a host with its own layer scheme. The default is every layer but UI.
 - `MikanClient.CameraRenderStarting` and `CameraRenderFinished` bracket each Mikan camera's renders inside the frame, for a host that changes something of its own for those renders alone, such as hiding its own lights.
 - `MikanSceneAnnouncer` raises `SceneAnnounced` with the editor's current scene id and name, once the scene's values have arrived, for a host that reacts per scene.

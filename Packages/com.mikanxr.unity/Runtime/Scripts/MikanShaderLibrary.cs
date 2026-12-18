@@ -78,6 +78,11 @@ namespace MikanXR.Unity
 
 		public static AssetBundle Bundle => (s_assetSource as MikanBundleAssetSource)?.Bundle;
 
+		// Renames a shader before it is looked up, or returns the name as it came. A package for a
+		// scriptable render pipeline installs this to put its own form of a shader in place of the
+		// built-in pipeline's while its pipeline is the active one.
+		public static System.Func<string, string> ShaderNameResolver { get; set; }
+
 		// A non-shader asset of the package: from the host's source when it has one, else Resources
 		public static T LoadAsset<T>(string resourcesPath) where T : Object
 		{
@@ -95,6 +100,11 @@ namespace MikanXR.Unity
 
 		public static Shader Find(string shaderName)
 		{
+			if (ShaderNameResolver != null)
+			{
+				shaderName = ShaderNameResolver(shaderName) ?? shaderName;
+			}
+
 			Shader shader = s_assetSource?.FindShader(shaderName);
 			if (shader != null)
 			{
