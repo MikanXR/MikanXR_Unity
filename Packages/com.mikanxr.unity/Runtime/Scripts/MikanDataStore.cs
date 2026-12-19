@@ -8,6 +8,9 @@ namespace MikanXR.Unity
 	// property update events: a field update patches the cached values object by field name,
 	// and a system's component id list update (the create and destroy notification) re-lists
 	// that system.
+#if UNITY_6000_5_OR_NEWER
+	[global::Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 	public class MikanDataStore
 	{
 		public class SystemEntry

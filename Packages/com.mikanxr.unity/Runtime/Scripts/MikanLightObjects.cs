@@ -145,6 +145,9 @@ namespace MikanXR.Unity
 
 	// The scene's ambient probe for the length of one Mikan render, with what the scene had
 	// before put back after it
+#if UNITY_6000_5_OR_NEWER
+	[global::Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 	public static class MikanAmbientProbe
 	{
 		// Enough directions that a clamped order-2 environment projects back without visible error
@@ -263,6 +266,9 @@ namespace MikanXR.Unity
 	// A DMX driven RGB spot light on a stage: a Unity spot light whose cone comes from the
 	// fixture and whose color and output come from its three channels and its emitter spec,
 	// with a cone outline the host's own cameras see
+#if UNITY_6000_5_OR_NEWER
+	[global::Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 	public class MikanRGBSpotLightObject : MikanTransformObject
 	{
 		private const int k_rimPointCount = 16;
@@ -568,6 +574,9 @@ namespace MikanXR.Unity
 	// A DMX driven grid of RGB pixels on a stage, such as an LED matrix panel: a box per pixel
 	// in the color its three channels hold. It casts no light. The real panel is in the video,
 	// so the grid is a helper for the host's own cameras and no Mikan camera renders it.
+#if UNITY_6000_5_OR_NEWER
+	[global::Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 	public class MikanRGBPixelGridObject : MikanTransformObject
 	{
 		private const float k_millimetersToMeters = 0.001f;

@@ -29,6 +29,9 @@ namespace MikanXR.Unity
 	// named by its SHA-256. It is read once per path, through a file:// request. Without a path
 	// the poses still record, but a renderer has no model to put them on.
 	[DisallowMultipleComponent]
+#if UNITY_6000_5_OR_NEWER
+	[global::Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 	public class MikanRecordableAvatar : MonoBehaviour
 	{
 		[Tooltip("The avatar's name in a recording. Empty takes the GameObject's name.")]

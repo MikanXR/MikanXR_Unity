@@ -7,6 +7,9 @@ namespace MikanXR.Unity.Universal
 	// Makes URP the client's default while URP is the active pipeline: a client no host set a
 	// render path on renders through MikanUniversalRenderPath, and the three shaders that differ
 	// under URP resolve to their URP forms. Under any other pipeline both hooks step aside.
+#if UNITY_6000_5_OR_NEWER
+	[global::Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 	public static class MikanUniversalSetup
 	{
 		public const string PackDepthRGBA = "MikanXR/PackDepthRGBAURP";

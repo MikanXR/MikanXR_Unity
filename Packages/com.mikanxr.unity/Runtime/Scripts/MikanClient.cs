@@ -18,6 +18,9 @@ namespace MikanXR.Unity
 	// System.IO leaves out. Without it the default is no persistence, and the host installs
 	// its own provider.
 	[DisallowMultipleComponent]
+#if UNITY_6000_5_OR_NEWER
+	[global::Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 	public partial class MikanClient : MonoBehaviour
 	{
 		[Header("Connection")]
