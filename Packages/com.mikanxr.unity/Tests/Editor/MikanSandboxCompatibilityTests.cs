@@ -15,6 +15,9 @@ namespace MikanXR.Unity.Editor.Tests
 	// host-optional folders, and rejects the result if its IL references anything the sandbox
 	// forbids. This compiles that same subset on its own, which proves the optional folders can be
 	// left out, then scans it the way the sandbox does.
+#if UNITY_6000_5_OR_NEWER
+	[global::Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 	public class MikanSandboxCompatibilityTests
 	{
 		private const string k_packageRuntimePath = "Packages/com.mikanxr.unity/Runtime";

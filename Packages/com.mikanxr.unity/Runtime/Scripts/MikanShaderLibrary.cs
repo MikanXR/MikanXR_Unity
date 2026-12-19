@@ -49,6 +49,9 @@ namespace MikanXR.Unity
 	// player build of a project that includes the package carries whether or not a scene references
 	// them. A host that loads the client as a plugin never built them, so it installs a source that
 	// reaches them: an AssetBundle through SetBundle, or its own source through SetAssetSource.
+#if UNITY_6000_5_OR_NEWER
+	[global::Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 	public static class MikanShaderLibrary
 	{
 		public const string PackDepthRGBA = "MikanXR/PackDepthRGBA";

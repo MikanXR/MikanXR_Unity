@@ -14,6 +14,9 @@ namespace MikanXR.Unity
 	// show-stencils setting: a translucent tint, or its own texture drawn opaque when it has one.
 	// A Mikan camera turns it into a holdout for its color pass and a shadow catcher for its shadow
 	// pass around its renders, then hands it back to the host view.
+#if UNITY_6000_5_OR_NEWER
+	[global::Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 	public abstract class MikanStencilObject : MikanTransformObject
 	{
 		// Preview materials by textured and double sided, pass materials by pass and double sided

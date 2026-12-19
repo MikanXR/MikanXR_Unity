@@ -8,6 +8,9 @@ namespace MikanXR.Unity
 	// property update events: a field update patches the cached values object by field name,
 	// and a system's component id list update (the create and destroy notification) re-lists
 	// that system.
+#if UNITY_6000_5_OR_NEWER
+	[global::Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 	public class MikanDataStore
 	{
 		public class SystemEntry
@@ -29,6 +32,7 @@ namespace MikanXR.Unity
 			new SystemEntry() { SystemName = MikanSystemNames.CameraSystem, ComponentClass = MikanSystemNames.CameraComponent, ValuesClassName = nameof(MikanCameraComponentValues) },
 			new SystemEntry() { SystemName = MikanSystemNames.LightEnvironmentSystem, ComponentClass = MikanSystemNames.LightEnvironmentComponent, ValuesClassName = nameof(MikanLightEnvironmentComponentValues) },
 			new SystemEntry() { SystemName = MikanSystemNames.RGBSpotLightSystem, ComponentClass = MikanSystemNames.RGBSpotLightComponent, ValuesClassName = nameof(MikanRGBSpotLightComponentValues) },
+			new SystemEntry() { SystemName = MikanSystemNames.RGBPixelGridSystem, ComponentClass = MikanSystemNames.RGBPixelGridComponent, ValuesClassName = nameof(MikanRGBPixelGridComponentValues) },
 		};
 
 		private readonly MikanClient _client;

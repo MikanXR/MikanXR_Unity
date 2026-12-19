@@ -126,6 +126,51 @@ namespace MikanXR.Unity.Tests
 			}
 		}
 
+		// The DMX fixtures of the editor's project: each spot light and pixel grid has an object
+		// under its stage, and a grid's mesh holds a box per pixel
+		[UnityTest]
+		public IEnumerator MirrorsTheEditorsFixtures()
+		{
+			yield return new WaitForSecondsRealtime(k_mirrorSettleSeconds);
+
+			var spotLights = new System.Collections.Generic.List<MikanRGBSpotLightObject>(
+				_client.SceneMirror.FindAll<MikanRGBSpotLightObject>());
+			var pixelGrids = new System.Collections.Generic.List<MikanRGBPixelGridObject>(
+				_client.SceneMirror.FindAll<MikanRGBPixelGridObject>());
+
+			Debug.Log($"[MikanXR test] mirrored {spotLights.Count} spot lights and {pixelGrids.Count} pixel grids");
+
+			Assert.That(spotLights.Count,
+				Is.EqualTo(_client.DataStore.GetComponents(MikanSystemNames.RGBSpotLightSystem).Count),
+				"every cached spot light has an object");
+			Assert.That(pixelGrids.Count,
+				Is.EqualTo(_client.DataStore.GetComponents(MikanSystemNames.RGBPixelGridSystem).Count),
+				"every cached pixel grid has an object");
+
+			foreach (MikanRGBSpotLightObject spotLight in spotLights)
+			{
+				AssertUnderItsStage(spotLight, spotLight.SpotLightValues.stage_id);
+			}
+
+			foreach (MikanRGBPixelGridObject pixelGrid in pixelGrids)
+			{
+				MikanRGBPixelGridComponentValues values = pixelGrid.PixelGridValues;
+				AssertUnderItsStage(pixelGrid, values.stage_id);
+				Assert.That(pixelGrid.PixelMesh.vertexCount,
+					Is.EqualTo(values.grid_columns * values.grid_rows * MikanPixelGridLayout.k_boxCornerCount),
+					$"pixel grid {pixelGrid.ComponentId} has a box per pixel");
+			}
+		}
+
+		private void AssertUnderItsStage(MikanTransformObject fixture, int stageId)
+		{
+			if (stageId != (int)MikanConstants.InvalidMikanID && _client.SceneMirror.Find(stageId) != null)
+			{
+				Assert.That(fixture.transform.parent, Is.EqualTo(_client.SceneMirror.Find(stageId).transform),
+					$"fixture {fixture.ComponentId} is not under its stage");
+			}
+		}
+
 		// A property written through the API comes back to every client as an update event, which
 		// the data store applies to its cached values by wire field name. The stage's bounds are
 		// nudged and then put back.

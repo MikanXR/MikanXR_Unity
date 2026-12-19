@@ -4,6 +4,9 @@ namespace MikanXR.Unity
 {
 	// Draws a Mikan camera's frustum from its intrinsics, so the host's own view shows where each
 	// camera looks from. It hides around every Mikan render, so the published frames never carry it.
+#if UNITY_6000_5_OR_NEWER
+	[global::Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 	public class MikanCameraVisualizer : MonoBehaviour
 	{
 		private const int k_frustumPointCount = 26;
