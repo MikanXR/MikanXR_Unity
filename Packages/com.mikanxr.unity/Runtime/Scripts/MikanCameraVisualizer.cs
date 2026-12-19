@@ -2,14 +2,15 @@ using UnityEngine;
 
 namespace MikanXR.Unity
 {
-	// Draws a Mikan camera's frustum from its intrinsics, so the host's own view shows where each
-	// camera looks from. It hides around every Mikan render, so the published frames never carry it.
+	// Draws a Mikan camera's field of view from its intrinsics as a short pyramid, as the editor
+	// draws a camera it has not selected, so the host's own view shows where each camera looks
+	// from. It hides around every Mikan render, so the published frames never carry it.
 #if UNITY_6000_5_OR_NEWER
 	[global::Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
 #endif
 	public class MikanCameraVisualizer : MonoBehaviour
 	{
-		private const int k_frustumPointCount = 26;
+		private const int k_pyramidPointCount = 12;
 
 		private LineRenderer _lineRenderer;
 		private bool _visible = true;
@@ -61,9 +62,9 @@ namespace MikanXR.Unity
 			}
 		}
 
-		// The frustum in the camera's own space: +Z forward, with the off-center extents the
-		// principal point implies
-		public void Rebuild(int pixelWidth, int pixelHeight, double fx, double fy, double cx, double cy, float zNear, float zFar)
+		// The pyramid in the camera's own space: +Z forward, with the off-center extents the
+		// principal point implies, and its base the given length from the camera
+		public void Rebuild(int pixelWidth, int pixelHeight, double fx, double fy, double cx, double cy, float length)
 		{
 			if (_lineRenderer == null || pixelWidth <= 0 || pixelHeight <= 0 || fx <= 0 || fy <= 0)
 			{
@@ -75,32 +76,19 @@ namespace MikanXR.Unity
 			float topRatio = (float)(cy / fy);
 			float bottomRatio = (float)(-(pixelHeight - cy) / fy);
 
-			Vector3[] near = Corners(zNear, leftRatio, rightRatio, topRatio, bottomRatio);
-			Vector3[] far = Corners(zFar, leftRatio, rightRatio, topRatio, bottomRatio);
+			Vector3[] corners = Corners(length, leftRatio, rightRatio, topRatio, bottomRatio);
 			Vector3 origin = Vector3.zero;
 
-			var points = new Vector3[k_frustumPointCount];
+			var points = new Vector3[k_pyramidPointCount];
 			int point = 0;
 
-			// Four edges from the origin through the far corners, each returning along a far edge
+			// Four edges from the origin to the base's corners, each returning along a base edge
 			for (int corner = 0; corner < 4; ++corner)
 			{
 				points[point++] = origin;
-				points[point++] = far[corner];
-				points[point++] = far[(corner + 1) % 4];
+				points[point++] = corners[corner];
+				points[point++] = corners[(corner + 1) % 4];
 			}
-
-			// The same through the near corners
-			for (int corner = 0; corner < 4; ++corner)
-			{
-				points[point++] = origin;
-				points[point++] = near[corner];
-				points[point++] = near[(corner + 1) % 4];
-			}
-
-			// The forward axis to the near plane's center
-			points[point++] = origin;
-			points[point++] = new Vector3((leftRatio + rightRatio) * 0.5f, (topRatio + bottomRatio) * 0.5f, 1f) * zNear;
 
 			_lineRenderer.positionCount = point;
 			_lineRenderer.SetPositions(points);

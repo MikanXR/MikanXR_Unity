@@ -272,8 +272,7 @@ namespace MikanXR.Unity
 			_auxPixelSize = auxPixelSize != null && auxPixelSize.x > 0 && auxPixelSize.y > 0
 				? new Vector2Int(auxPixelSize.x, auxPixelSize.y)
 				: _pixelSize;
-			// The clip planes arrive in meters and the cameras live in Unity units. The frustum
-			// helper stays in meters, since the world root's scale carries it.
+			// The clip planes arrive in meters and the cameras live in Unity units
 			_zBounds = new Vector2((float)zBounds.x, (float)zBounds.y) * Client.WorldScale;
 			_appliedWorldScale = Client.WorldScale;
 
@@ -283,8 +282,7 @@ namespace MikanXR.Unity
 				_lastPrincipalPoint = new Vector2((float)principalPoint.x, (float)principalPoint.y);
 				ApplyProjections();
 
-				_visualizer.Rebuild(_pixelSize.x, _pixelSize.y, focalLength.x, focalLength.y,
-					principalPoint.x, principalPoint.y, (float)zBounds.x, (float)zBounds.y);
+				RebuildVisualizer();
 
 				_hasState = true;
 			}
@@ -292,6 +290,13 @@ namespace MikanXR.Unity
 
 		private Vector2 _lastFocalLength;
 		private Vector2 _lastPrincipalPoint;
+
+		// The helper keeps its size in the host's units, so it is built again when the world scale changes
+		private void RebuildVisualizer()
+		{
+			_visualizer.Rebuild(_pixelSize.x, _pixelSize.y, _lastFocalLength.x, _lastFocalLength.y,
+				_lastPrincipalPoint.x, _lastPrincipalPoint.y, Client.HelperStubLocalLength);
+		}
 
 		private void ApplyProjections()
 		{
@@ -320,6 +325,7 @@ namespace MikanXR.Unity
 
 			_zBounds *= Client.WorldScale / _appliedWorldScale;
 			_appliedWorldScale = Client.WorldScale;
+			RebuildVisualizer();
 			ApplyProjections();
 		}
 

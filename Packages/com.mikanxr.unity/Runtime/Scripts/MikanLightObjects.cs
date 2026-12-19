@@ -405,25 +405,27 @@ namespace MikanXR.Unity
 			_light.range = values.cone_range_meters * Client.WorldScale;
 			_appliedWorldScale = Client.WorldScale;
 
-			RebuildCone(_light.spotAngle, values.cone_range_meters);
+			// The outline is a stub, as the editor draws a light it has not selected. The light
+			// itself keeps its whole range.
+			RebuildCone(_light.spotAngle, Mathf.Min(values.cone_range_meters, Client.HelperStubLocalLength));
 			RefreshConeVisibility();
 		}
 
-		// The editor's cone as an outline: the rim circle at the range, then spokes from the tip
+		// The editor's cone as an outline: the rim circle at a length, then spokes from the tip
 		// at the origin, opening along +Z here. One strip, so each spoke is walked out and back.
-		private void RebuildCone(float angleDegrees, float rangeMeters)
+		private void RebuildCone(float angleDegrees, float lengthMeters)
 		{
 			if (_coneLines == null)
 			{
 				return;
 			}
 
-			float radius = rangeMeters * Mathf.Tan(angleDegrees * 0.5f * Mathf.Deg2Rad);
+			float radius = lengthMeters * Mathf.Tan(angleDegrees * 0.5f * Mathf.Deg2Rad);
 			var rim = new Vector3[k_rimPointCount];
 			for (int point = 0; point < k_rimPointCount; ++point)
 			{
 				float angle = point * 2f * Mathf.PI / k_rimPointCount;
-				rim[point] = new Vector3(Mathf.Cos(angle) * radius, Mathf.Sin(angle) * radius, rangeMeters);
+				rim[point] = new Vector3(Mathf.Cos(angle) * radius, Mathf.Sin(angle) * radius, lengthMeters);
 			}
 
 			var points = new List<Vector3>(rim) { rim[0] };
