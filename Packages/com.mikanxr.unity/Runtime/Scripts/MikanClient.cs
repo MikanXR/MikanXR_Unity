@@ -295,6 +295,16 @@ namespace MikanXR.Unity
 
 		// A host with its own layer scheme names what the Mikan cameras render. The cameras pick
 		// it up on their next frame.
+		// How long a camera's pyramid and a light's cone outline are drawn for the host's own
+		// cameras, in Unity units. The editor draws an object it has not selected as a stub a
+		// couple of icons long on screen, whatever the project's scale. A length in the host's
+		// units stands in for that here, so a helper stays the same size beside the host's
+		// scene at any world scale.
+		public const float HelperStubLength = 0.5f;
+
+		// The stub's length under the world root, whose scale brings it back to HelperStubLength
+		public float HelperStubLocalLength => HelperStubLength / Mathf.Max(WorldScale, 0.0001f);
+
 		public void SetRenderCullingMask(int mask)
 		{
 			_renderCullingMask = mask;
