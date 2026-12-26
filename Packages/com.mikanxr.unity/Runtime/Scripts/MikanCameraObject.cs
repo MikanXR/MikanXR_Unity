@@ -25,6 +25,10 @@ namespace MikanXR.Unity
 	{
 		private const float k_defaultFreeRunningRate = 30f;
 		private const long k_freeRunningFrameIndex = -1;
+		// The span of the active camera's frustum helper in meters, as the editor clamps the
+		// frustum of a camera it has selected
+		private const float k_activeFrustumMinNear = 0.1f;
+		private const float k_activeFrustumMaxFar = 2f;
 
 		private Camera _camera;
 		private Camera _shadowCamera;
@@ -46,6 +50,7 @@ namespace MikanXR.Unity
 		private float _appliedWorldScale = 1f;
 
 		private bool _compositorRunning = false;
+		private bool _isActiveCamera = false;
 		private bool _allocated = false;
 		private bool _allocationInFlight = false;
 
@@ -81,6 +86,19 @@ namespace MikanXR.Unity
 		public void SetFrustumVisible(bool visible)
 		{
 			_visualizer?.SetVisible(visible);
+		}
+
+		// Whether the current scene is shot through this camera, which picks the helper it draws
+		public void SetActiveCamera(bool active)
+		{
+			if (_isActiveCamera != active)
+			{
+				_isActiveCamera = active;
+				if (_hasState)
+				{
+					RebuildVisualizer();
+				}
+			}
 		}
 
 		public override void HideHelpersForRender()
@@ -282,20 +300,32 @@ namespace MikanXR.Unity
 				_lastPrincipalPoint = new Vector2((float)principalPoint.x, (float)principalPoint.y);
 				ApplyProjections();
 
-				RebuildVisualizer();
-
 				_hasState = true;
+				RebuildVisualizer();
 			}
 		}
 
 		private Vector2 _lastFocalLength;
 		private Vector2 _lastPrincipalPoint;
 
-		// The helper keeps its size in the host's units, so it is built again when the world scale changes
+		// The stub keeps its size in the host's units, so it is built again when the world scale
+		// changes. The active frustum is in meters under the world root, which scales it.
 		private void RebuildVisualizer()
 		{
-			_visualizer.Rebuild(_pixelSize.x, _pixelSize.y, _lastFocalLength.x, _lastFocalLength.y,
-				_lastPrincipalPoint.x, _lastPrincipalPoint.y, Client.HelperStubLocalLength);
+			float metersPerUnit = 1f / Mathf.Max(_appliedWorldScale, 0.0001f);
+			float near = Mathf.Max(_zBounds.x * metersPerUnit, k_activeFrustumMinNear);
+			float far = Mathf.Min(_zBounds.y * metersPerUnit, k_activeFrustumMaxFar);
+
+			if (_isActiveCamera && far > near)
+			{
+				_visualizer.RebuildFrustum(_pixelSize.x, _pixelSize.y, _lastFocalLength.x, _lastFocalLength.y,
+					_lastPrincipalPoint.x, _lastPrincipalPoint.y, near, far);
+			}
+			else
+			{
+				_visualizer.RebuildStub(_pixelSize.x, _pixelSize.y, _lastFocalLength.x, _lastFocalLength.y,
+					_lastPrincipalPoint.x, _lastPrincipalPoint.y, Client.HelperStubLocalLength);
+			}
 		}
 
 		private void ApplyProjections()

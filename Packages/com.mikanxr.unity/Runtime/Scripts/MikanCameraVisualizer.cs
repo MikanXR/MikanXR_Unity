@@ -2,15 +2,20 @@ using UnityEngine;
 
 namespace MikanXR.Unity
 {
-	// Draws a Mikan camera's field of view from its intrinsics as a short pyramid, as the editor
-	// draws a camera it has not selected, so the host's own view shows where each camera looks
-	// from. It hides around every Mikan render, so the published frames never carry it.
+	// Draws a Mikan camera's field of view from its intrinsics, so the host's own view shows
+	// where each camera looks from. The camera the current scene is shot through gets a yellow
+	// frustum, as the editor draws a camera it has selected, and every other camera a short gray
+	// pyramid. It hides around every Mikan render, so the published frames never carry it.
 #if UNITY_6000_5_OR_NEWER
 	[global::Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
 #endif
 	public class MikanCameraVisualizer : MonoBehaviour
 	{
 		private const int k_pyramidPointCount = 12;
+		private const int k_frustumPointCount = 16;
+
+		private static readonly Color k_activeColor = Color.yellow;
+		private static readonly Color k_inactiveColor = new Color(0.7f, 0.7f, 0.7f);
 
 		private LineRenderer _lineRenderer;
 		private bool _visible = true;
@@ -35,8 +40,13 @@ namespace MikanXR.Unity
 			{
 				_lineRenderer.sharedMaterial = s_lineMaterial;
 			}
-			_lineRenderer.startColor = Color.yellow;
-			_lineRenderer.endColor = Color.yellow;
+			SetColor(k_inactiveColor);
+		}
+
+		private void SetColor(Color color)
+		{
+			_lineRenderer.startColor = color;
+			_lineRenderer.endColor = color;
 		}
 
 		public void SetVisible(bool visible)
@@ -62,9 +72,9 @@ namespace MikanXR.Unity
 			}
 		}
 
-		// The pyramid in the camera's own space: +Z forward, with the off-center extents the
-		// principal point implies, and its base the given length from the camera
-		public void Rebuild(int pixelWidth, int pixelHeight, double fx, double fy, double cx, double cy, float length)
+		// The inactive pyramid in the camera's own space: +Z forward, with the off-center extents
+		// the principal point implies, and its base the given length from the camera
+		public void RebuildStub(int pixelWidth, int pixelHeight, double fx, double fy, double cx, double cy, float length)
 		{
 			if (_lineRenderer == null || pixelWidth <= 0 || pixelHeight <= 0 || fx <= 0 || fy <= 0)
 			{
@@ -92,6 +102,38 @@ namespace MikanXR.Unity
 
 			_lineRenderer.positionCount = point;
 			_lineRenderer.SetPositions(points);
+			SetColor(k_inactiveColor);
+		}
+
+		// The active frustum in the camera's own space, between the two given distances
+		public void RebuildFrustum(int pixelWidth, int pixelHeight, double fx, double fy, double cx, double cy, float near, float far)
+		{
+			if (_lineRenderer == null || pixelWidth <= 0 || pixelHeight <= 0 || fx <= 0 || fy <= 0 || far <= near)
+			{
+				return;
+			}
+
+			float leftRatio = (float)(-cx / fx);
+			float rightRatio = (float)((pixelWidth - cx) / fx);
+			float topRatio = (float)(cy / fy);
+			float bottomRatio = (float)(-(pixelHeight - cy) / fy);
+
+			Vector3[] n = Corners(near, leftRatio, rightRatio, topRatio, bottomRatio);
+			Vector3[] f = Corners(far, leftRatio, rightRatio, topRatio, bottomRatio);
+
+			// One strip over all twelve edges: the near rectangle, then the far one, dipping back
+			// to each near corner along the edge that joins the two
+			var points = new Vector3[k_frustumPointCount]
+			{
+				n[0], n[1], n[2], n[3], n[0],
+				f[0], f[1], n[1], f[1],
+				f[2], n[2], f[2],
+				f[3], n[3], f[3], f[0],
+			};
+
+			_lineRenderer.positionCount = points.Length;
+			_lineRenderer.SetPositions(points);
+			SetColor(k_activeColor);
 		}
 
 		private static Vector3[] Corners(float distance, float left, float right, float top, float bottom)
