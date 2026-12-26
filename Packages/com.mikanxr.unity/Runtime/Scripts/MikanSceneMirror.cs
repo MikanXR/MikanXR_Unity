@@ -96,6 +96,11 @@ namespace MikanXR.Unity
 			{
 				sceneObject.UpdateVisibility(_client.DataStore.CurrentSceneId);
 			}
+
+			if (mikanObject is MikanSceneObject || mikanObject is MikanCameraObject)
+			{
+				RefreshActiveCamera();
+			}
 		}
 
 		private void HandleComponentRemoved(string systemName, int componentId)
@@ -130,6 +135,11 @@ namespace MikanXR.Unity
 
 			mikanObject.Unbind();
 			Object.Destroy(mikanObject.gameObject);
+
+			if (mikanObject is MikanSceneObject)
+			{
+				RefreshActiveCamera();
+			}
 		}
 
 		private void HandleComponentChanged(string systemName, int componentId, string fieldName, MikanComponentValues values)
@@ -150,6 +160,11 @@ namespace MikanXR.Unity
 			{
 				sceneObject.UpdateVisibility(_client.DataStore.CurrentSceneId);
 			}
+
+			if (mikanObject is MikanSceneObject && fieldName == "camera_id")
+			{
+				RefreshActiveCamera();
+			}
 		}
 
 		private void HandleCurrentSceneChanged(int currentSceneId)
@@ -157,6 +172,24 @@ namespace MikanXR.Unity
 			foreach (MikanSceneObject sceneObject in FindAll<MikanSceneObject>())
 			{
 				sceneObject.UpdateVisibility(currentSceneId);
+			}
+
+			RefreshActiveCamera();
+		}
+
+		// The active camera is the one the current scene is shot through, and no camera is
+		// active while there is no current scene or it names none
+		private void RefreshActiveCamera()
+		{
+			int activeCameraId = (int)MikanConstants.InvalidMikanID;
+			if (Find(_client.DataStore.CurrentSceneId) is MikanSceneObject currentScene && currentScene.SceneValues != null)
+			{
+				activeCameraId = currentScene.SceneValues.camera_id;
+			}
+
+			foreach (MikanCameraObject cameraObject in FindAll<MikanCameraObject>())
+			{
+				cameraObject.SetActiveCamera(cameraObject.ComponentId == activeCameraId);
 			}
 		}
 
