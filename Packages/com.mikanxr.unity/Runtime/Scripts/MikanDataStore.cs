@@ -36,6 +36,7 @@ namespace MikanXR.Unity
 		};
 
 		private readonly MikanClient _client;
+		private readonly List<SystemEntry> _systems = new List<SystemEntry>();
 		private readonly Dictionary<string, SystemEntry> _systemsByName = new Dictionary<string, SystemEntry>();
 		private readonly Dictionary<string, Dictionary<int, MikanComponentValues>> _componentsBySystem =
 			new Dictionary<string, Dictionary<int, MikanComponentValues>>();
@@ -48,12 +49,19 @@ namespace MikanXR.Unity
 
 		public int CurrentSceneId => _currentSceneId;
 
-		public MikanDataStore(MikanClient client)
+		// A store of every mirrored system, or of the named ones alone
+		public MikanDataStore(MikanClient client, ICollection<string> systemNames = null)
 		{
 			_client = client;
 
 			foreach (SystemEntry entry in MirroredSystems)
 			{
+				if (systemNames != null && !systemNames.Contains(entry.SystemName))
+				{
+					continue;
+				}
+
+				_systems.Add(entry);
 				_systemsByName[entry.SystemName] = entry;
 				_componentsBySystem[entry.SystemName] = new Dictionary<int, MikanComponentValues>();
 			}
@@ -84,7 +92,7 @@ namespace MikanXR.Unity
 		{
 			RefreshSceneSystemValues();
 
-			foreach (SystemEntry entry in MirroredSystems)
+			foreach (SystemEntry entry in _systems)
 			{
 				RefreshSystem(entry.SystemName);
 			}
@@ -229,7 +237,7 @@ namespace MikanXR.Unity
 
 		public void Clear()
 		{
-			foreach (SystemEntry entry in MirroredSystems)
+			foreach (SystemEntry entry in _systems)
 			{
 				Dictionary<int, MikanComponentValues> components = _componentsBySystem[entry.SystemName];
 				var ids = new List<int>(components.Keys);

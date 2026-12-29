@@ -92,6 +92,32 @@ namespace MikanXR.Unity
 		private bool _wasConnected = false;
 		private bool _clientInitialized = false;
 
+		// What a mirrored object carries while the client mirrors in edit mode: it is drawn and can
+		// be snapped to, and is neither saved with the scene nor changed from the inspector
+		internal const HideFlags k_editModeHideFlags = HideFlags.DontSave | HideFlags.NotEditable;
+
+		// The systems the edit mode mirror follows: the stencils, and what places them. Cameras
+		// and lights render and publish, which is the running client's work.
+		private static readonly string[] k_editModeSystems =
+		{
+			MikanSystemNames.SceneSystem,
+			MikanSystemNames.StageSystem,
+			MikanSystemNames.AnchorSystem,
+			MikanSystemNames.QuadStencilSystem,
+			MikanSystemNames.BoxStencilSystem,
+			MikanSystemNames.ModelStencilSystem,
+		};
+
+		private class PendingFetch
+		{
+			public UnityWebRequest request;
+			public Action<byte[]> onFetched;
+		}
+
+		private bool _mirrorOnly = false;
+		private float _lastTickTime = -1f;
+		private readonly List<PendingFetch> _pendingFetches = new List<PendingFetch>();
+
 		public MikanAPI API => _api;
 		public MikanDataStore DataStore => _dataStore;
 		public MikanDMXStore DMXStore => _dmxStore;
@@ -113,7 +139,11 @@ namespace MikanXR.Unity
 		// Connected and past the client handshake, which is when scene data starts flowing
 		public bool IsClientInitialized => _clientInitialized;
 		public bool ShowCameraFrustums => _settings.showCameraFrustums;
-		public bool ShowStencils => _settings.showStencils;
+		// The edit mode mirror exists to show the stencils, so it shows them whatever the setting
+		public bool ShowStencils => _settings.showStencils || _mirrorOnly;
+		// Whether the client is mirroring the editor's scene in Unity's edit mode
+		public bool IsEditModeMirror => _mirrorOnly && _api != null;
+		internal bool MirrorOnly => _mirrorOnly;
 		public bool ShowLightCones => _settings.showLightCones;
 		public bool ShowPixelGrids => _settings.showPixelGrids;
 		public bool RenderStencils => _settings.renderStencils;
@@ -345,6 +375,59 @@ namespace MikanXR.Unity
 
 		private void Awake()
 		{
+			Initialize(false);
+		}
+
+		// Mirrors the editor's stencils under this client in Unity's edit mode, where a
+		// MonoBehaviour gets no Awake or Update: an editor script starts the mirror, ticks it and
+		// stops it. The mirror connects under its own client name, renders and publishes nothing,
+		// and its objects are not saved with the scene. It must be stopped before the scene plays,
+		// before the scripts reload and before the scene closes, since Unity keeps unsaved objects
+		// through all three.
+		public void StartEditModeMirror()
+		{
+			if (Application.isPlaying || _api != null)
+			{
+				return;
+			}
+
+			// A mirror that was never stopped, such as one a crashed reload left behind
+			for (int index = transform.childCount - 1; index >= 0; --index)
+			{
+				GameObject child = transform.GetChild(index).gameObject;
+				if ((child.hideFlags & HideFlags.DontSave) == HideFlags.DontSave && child.name == k_worldRootName)
+				{
+					DestroyImmediate(child);
+				}
+			}
+
+			Initialize(true);
+			Connect();
+		}
+
+		// Answers whether anything arrived, which is when the editor's views want a repaint
+		public bool TickEditModeMirror()
+		{
+			return _mirrorOnly && Tick();
+		}
+
+		// Safe on a client whose GameObject has been destroyed
+		public void StopEditModeMirror()
+		{
+			if (_mirrorOnly)
+			{
+				Shutdown();
+				_mirrorOnly = false;
+			}
+		}
+
+		private const string k_worldRootName = "Mikan World";
+
+		private void Initialize(bool mirrorOnly)
+		{
+			_mirrorOnly = mirrorOnly;
+			_lastTickTime = -1f;
+
 			_settings.host = _host;
 			_settings.port = _port;
 			_settings.showCameraFrustums = _showCameraFrustums;
@@ -365,14 +448,21 @@ namespace MikanXR.Unity
 				CreateDefaultSettingsProvider(ref _settingsProvider);
 			}
 
-			if (_settingsProvider != null && _settingsProvider.Load(_settings) && _settings.applyRootTransform)
+			// The edit mode mirror leaves the root where the scene has it, since moving it would
+			// change the scene
+			bool loaded = _settingsProvider != null && _settingsProvider.Load(_settings);
+			if (loaded && _settings.applyRootTransform && !mirrorOnly)
 			{
 				transform.localPosition = _settings.rootPosition;
 				transform.localEulerAngles = _settings.rootEulerAngles;
 				transform.localScale = _settings.rootScale;
 			}
 
-			var worldRoot = new GameObject("Mikan World");
+			var worldRoot = new GameObject(k_worldRootName);
+			if (mirrorOnly)
+			{
+				worldRoot.hideFlags = k_editModeHideFlags;
+			}
 			worldRoot.transform.SetParent(transform, false);
 			_worldRoot = worldRoot.transform;
 			ApplyWorldScale();
@@ -380,6 +470,11 @@ namespace MikanXR.Unity
 			// A stable name, since a compositor's client texture source refers to it by name; a
 			// second instance with the same name would collide on the Spout sender names
 			string clientName = string.IsNullOrEmpty(_clientName) ? "MikanXR_Unity" : _clientName;
+			if (mirrorOnly)
+			{
+				// A compositor's client texture source names the running client, which this is not
+				clientName += "_Edit";
+			}
 
 			_api = new MikanAPI(new MikanWebSocketTransport(), null);
 			_api.SetLogCallback(HandleLog);
@@ -388,7 +483,21 @@ namespace MikanXR.Unity
 			if (result != MikanAPIResult.Success)
 			{
 				Log(MikanLogLevel.Error, $"MikanClient: failed to initialize the client API ({result})");
-				enabled = false;
+				if (mirrorOnly)
+				{
+					Shutdown();
+				}
+				else
+				{
+					enabled = false;
+				}
+				return;
+			}
+
+			if (mirrorOnly)
+			{
+				_dataStore = new MikanDataStore(this, k_editModeSystems);
+				_sceneMirror = new MikanSceneMirror(this);
 				return;
 			}
 
@@ -417,15 +526,44 @@ namespace MikanXR.Unity
 
 		private void OnDestroy()
 		{
+			Shutdown();
+		}
+
+		private void Shutdown()
+		{
 			if (_api == null)
 			{
 				return;
 			}
 
+			foreach (PendingFetch fetch in _pendingFetches)
+			{
+				fetch.request.Abort();
+				fetch.request.Dispose();
+			}
+			_pendingFetches.Clear();
+
 			_avatarRecorder?.HandleDisconnected();
 			_sceneMirror?.Clear();
 			_dataStore?.Clear();
 			MikanStencilObject.ReleaseSharedMaterials();
+
+			if (_mirrorOnly)
+			{
+				// Nothing else destroys what the scene does not save
+				if (_worldRoot != null)
+				{
+					DestroyImmediate(_worldRoot.gameObject);
+				}
+
+				_worldRoot = null;
+				_sceneMirror = null;
+				_dataStore = null;
+				_dmxStore.Clear();
+				_pendingRequests.Clear();
+				_clientInitialized = false;
+				_wasConnected = false;
+			}
 
 			if (_api.GetIsConnected())
 			{
@@ -488,15 +626,65 @@ namespace MikanXR.Unity
 			{
 				future = future,
 				onResponse = onResponse,
-				deadline = Time.unscaledTime + k_requestTimeoutSeconds
+				deadline = Now + k_requestTimeoutSeconds
 			});
 		}
 
 		// Fetches a URL and delivers its body, or null on failure, on the main thread
 		public void FetchBytes(string url, Action<byte[]> onFetched)
 		{
+			if (_mirrorOnly)
+			{
+				// No coroutine runs in edit mode, so the tick polls the request
+				UnityWebRequest request = UnityWebRequest.Get(url);
+				request.SendWebRequest();
+				_pendingFetches.Add(new PendingFetch() { request = request, onFetched = onFetched });
+				return;
+			}
+
 			StartCoroutine(FetchBytesRoutine(url, onFetched));
 		}
+
+		private bool PollPendingFetches()
+		{
+			bool delivered = false;
+			for (int index = _pendingFetches.Count - 1; index >= 0; --index)
+			{
+				PendingFetch fetch = _pendingFetches[index];
+				if (!fetch.request.isDone)
+				{
+					continue;
+				}
+
+				_pendingFetches.RemoveAt(index);
+				delivered = true;
+
+				byte[] bytes = null;
+				if (fetch.request.result != UnityWebRequest.Result.Success)
+				{
+					Log(MikanLogLevel.Warning, $"MikanClient: fetch of {fetch.request.url} failed ({fetch.request.error})");
+				}
+				else
+				{
+					bytes = fetch.request.downloadHandler.data;
+				}
+				fetch.request.Dispose();
+
+				try
+				{
+					fetch.onFetched(bytes);
+				}
+				catch (Exception e)
+				{
+					Debug.LogException(e, this);
+				}
+			}
+
+			return delivered;
+		}
+
+		// The clock of the request deadlines. Unity's frame time stands still in edit mode.
+		private float Now => _mirrorOnly ? Time.realtimeSinceStartup : Time.unscaledTime;
 
 		private IEnumerator FetchBytesRoutine(string url, Action<byte[]> onFetched)
 		{
@@ -518,13 +706,34 @@ namespace MikanXR.Unity
 
 		private void Update()
 		{
+			Tick();
+		}
+
+		// Answers whether an event, a response or a fetch was delivered
+		private bool Tick()
+		{
 			if (_api == null)
 			{
-				return;
+				return false;
 			}
 
-			PumpEvents();
-			PollPendingRequests();
+			float deltaTime = Time.unscaledDeltaTime;
+			if (_mirrorOnly)
+			{
+				float now = Time.realtimeSinceStartup;
+				deltaTime = _lastTickTime >= 0f ? now - _lastTickTime : 0f;
+				_lastTickTime = now;
+			}
+
+			bool delivered = PumpEvents();
+			delivered |= PollPendingRequests();
+			delivered |= PollPendingFetches();
+
+			// A tick that stopped the mirror leaves nothing to keep connected
+			if (_api == null)
+			{
+				return delivered;
+			}
 
 			bool connected = _api.GetIsConnected();
 			if (!connected)
@@ -535,9 +744,10 @@ namespace MikanXR.Unity
 					HandleDisconnected(null);
 				}
 
-				if (_connectOnStart)
+				// The edit mode mirror always waits for the editor, since nothing else would connect it
+				if (_connectOnStart || _mirrorOnly)
 				{
-					_reconnectTimer -= Time.unscaledDeltaTime;
+					_reconnectTimer -= deltaTime;
 					if (_reconnectTimer <= 0f)
 					{
 						Connect();
@@ -548,19 +758,26 @@ namespace MikanXR.Unity
 			{
 				_wasConnected = true;
 			}
+
+			return delivered;
 		}
 
-		private void PumpEvents()
+		private bool PumpEvents()
 		{
+			bool delivered = false;
 			while (_api != null && _api.FetchNextEvent(out MikanEvent mikanEvent) == MikanAPIResult.Success)
 			{
 				HandleEvent(mikanEvent);
+				delivered = true;
 			}
+
+			return delivered;
 		}
 
-		private void PollPendingRequests()
+		private bool PollPendingRequests()
 		{
-			for (int index = _pendingRequests.Count - 1; index >= 0; --index)
+			bool delivered = false;
+			for (int index = _pendingRequests.Count - 1; index >= 0 && index < _pendingRequests.Count; --index)
 			{
 				PendingRequest pending = _pendingRequests[index];
 				MikanResponse response = null;
@@ -569,7 +786,7 @@ namespace MikanXR.Unity
 				{
 					_pendingRequests.RemoveAt(index);
 				}
-				else if (Time.unscaledTime >= pending.deadline)
+				else if (Now >= pending.deadline)
 				{
 					_pendingRequests.RemoveAt(index);
 					response = new MikanResponse()
@@ -582,6 +799,7 @@ namespace MikanXR.Unity
 
 				if (response != null)
 				{
+					delivered = true;
 					try
 					{
 						pending.onResponse(response);
@@ -592,6 +810,8 @@ namespace MikanXR.Unity
 					}
 				}
 			}
+
+			return delivered;
 		}
 
 		private void HandleEvent(MikanEvent mikanEvent)
@@ -627,7 +847,7 @@ namespace MikanXR.Unity
 			case MikanRecordingShotStartedEvent _:
 			case MikanRecordingShotStoppedEvent _:
 			case MikanRecordingStoppedEvent _:
-				_avatarRecorder.HandleEvent(mikanEvent);
+				_avatarRecorder?.HandleEvent(mikanEvent);
 				break;
 			}
 
@@ -677,6 +897,13 @@ namespace MikanXR.Unity
 				_clientInitialized = true;
 				_dataStore.RefreshAll();
 
+				// The edit mode mirror shows no lights
+				if (_mirrorOnly)
+				{
+					Connected?.Invoke();
+					return;
+				}
+
 				// An empty light list subscribes to every light's universe writes
 				SendRequest(new SetLightDMXDataSubcription() { light_ids = new List<int>(), subscribe = true }, dmxResponse =>
 				{
@@ -702,7 +929,7 @@ namespace MikanXR.Unity
 			_pendingRequests.Clear();
 
 			// The open shot's buffer closes and nothing uploads, since the editor is gone
-			_avatarRecorder.HandleDisconnected();
+			_avatarRecorder?.HandleDisconnected();
 
 			// The mirrored scene is rebuilt from scratch on the next connection
 			_sceneMirror.Clear();

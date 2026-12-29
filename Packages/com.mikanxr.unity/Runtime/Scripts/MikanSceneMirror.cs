@@ -3,6 +3,23 @@ using UnityEngine;
 
 namespace MikanXR.Unity
 {
+	// Destroys what the client made. Unity defers a destroy to the end of the frame, which edit
+	// mode has none of, so the edit mode mirror destroys at once.
+	internal static class MikanObjects
+	{
+		public static void Destroy(Object target)
+		{
+			if (Application.isPlaying)
+			{
+				Object.Destroy(target);
+			}
+			else
+			{
+				Object.DestroyImmediate(target);
+			}
+		}
+	}
+
 	// Turns the data store's components into GameObjects under the client root and keeps the
 	// hierarchy following the editor's parent ids. Component ids are unique across systems, so
 	// one registry serves every kind.
@@ -55,12 +72,21 @@ namespace MikanXR.Unity
 			var objects = new List<MikanTransformObject>(_objectsById.Values);
 			_objectsById.Clear();
 
+			// Every object is unbound before any is destroyed, since a destroy that happens at once
+			// takes the object's children with it
 			foreach (MikanTransformObject mikanObject in objects)
 			{
 				if (mikanObject != null)
 				{
 					mikanObject.Unbind();
-					Object.Destroy(mikanObject.gameObject);
+				}
+			}
+
+			foreach (MikanTransformObject mikanObject in objects)
+			{
+				if (mikanObject != null)
+				{
+					MikanObjects.Destroy(mikanObject.gameObject);
 				}
 			}
 		}
@@ -133,10 +159,11 @@ namespace MikanXR.Unity
 				child.SetParent(_client.WorldRoot, false);
 			}
 
+			bool wasScene = mikanObject is MikanSceneObject;
 			mikanObject.Unbind();
-			Object.Destroy(mikanObject.gameObject);
+			MikanObjects.Destroy(mikanObject.gameObject);
 
-			if (mikanObject is MikanSceneObject)
+			if (wasScene)
 			{
 				RefreshActiveCamera();
 			}
@@ -218,6 +245,10 @@ namespace MikanXR.Unity
 				? $"{systemName} {values.component_id}"
 				: values.component_name;
 			var gameObject = new GameObject(objectName);
+			if (_client.MirrorOnly)
+			{
+				gameObject.hideFlags = MikanClient.k_editModeHideFlags;
+			}
 
 			switch (systemName)
 			{
@@ -242,7 +273,7 @@ namespace MikanXR.Unity
 			case MikanSystemNames.RGBPixelGridSystem:
 				return gameObject.AddComponent<MikanRGBPixelGridObject>();
 			default:
-				Object.Destroy(gameObject);
+				MikanObjects.Destroy(gameObject);
 				return null;
 			}
 		}
