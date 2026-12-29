@@ -57,7 +57,7 @@ namespace MikanXR.Unity
 		{
 			if (_meshFilter != null && _meshFilter.sharedMesh != null)
 			{
-				Destroy(_meshFilter.sharedMesh);
+				MikanObjects.Destroy(_meshFilter.sharedMesh);
 			}
 
 			base.Unbind();
@@ -219,7 +219,7 @@ namespace MikanXR.Unity
 
 			if (previous != null && previous != mesh)
 			{
-				Destroy(previous);
+				MikanObjects.Destroy(previous);
 			}
 		}
 
@@ -258,7 +258,7 @@ namespace MikanXR.Unity
 			{
 				if (materials[slot] != null)
 				{
-					Destroy(materials[slot]);
+					MikanObjects.Destroy(materials[slot]);
 					materials[slot] = null;
 				}
 			}
@@ -520,7 +520,7 @@ namespace MikanXR.Unity
 		{
 			if (_texture != null && _texture != texture)
 			{
-				Destroy(_texture);
+				MikanObjects.Destroy(_texture);
 			}
 
 			_texture = texture;
@@ -541,7 +541,7 @@ namespace MikanXR.Unity
 						return texture;
 					}
 
-					Destroy(texture);
+					MikanObjects.Destroy(texture);
 					return null;
 				}
 			}
